@@ -32,6 +32,12 @@ const SEEDS: Seed[] = [
   ['lobehub/lobe-chat', 'https://lobehub.com', 'A polished AI chat app that works with many model providers and plugins.', ['AI']],
 ]
 
+/** Curated products whose sites refuse to load inside another page (checked by hand). */
+export const NO_EMBED = new Set([
+  'hoppscotch/hoppscotch', 'pocketbase/pocketbase', 'umami-software/umami', 'twentyhq/twenty', 'n8n-io/n8n',
+  'ollama/ollama', 'zed-industries/zed', 'AppFlowy-IO/AppFlowy', 'nocodb/nocodb', 'lobehub/lobe-chat',
+])
+
 export const SEED_PROJECTS: Project[] = SEEDS.map(([id, homepage, pitch, tags]) => {
   const [owner, name] = id.split('/')
   return { id, owner, name, description: '', homepage, pitch, tags, topics: [] }

@@ -1,15 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Card } from './components/Card'
 import { Composer } from './components/Composer'
 import { Play, Plus, Search } from './components/Icons'
 import { ProjectSheet } from './components/ProjectSheet'
 import { Reels } from './components/Reels'
 import { useDiscover } from './discover'
-import { RateLimitError, fetchRepos, getRepo, searchRepos } from './github'
+import { RateLimitError, fetchRepos, getRepo, inferTags, looksLikeProduct, searchRepos } from './github'
 import { SEED_PROJECTS, TAGS } from './seed'
 import { useSocial } from './social'
 import type { Project } from './types'
 import { daysAgo } from './util'
+
+// three.js only downloads when someone visits
+const Museum = lazy(() => import('./components/Museum'))
+
+const LIVE_QUERY = {
+  trending: () => `created:>${daysAgo(45)} stars:>150`,
+  fresh: () => `created:>${daysAgo(10)} stars:>20`,
+}
 
 type Tab = 'foryou' | 'trending' | 'fresh' | 'saved' | 'search'
 
@@ -56,6 +64,7 @@ export default function App() {
   const [openTab, setOpenTab] = useState<SheetTab>('about')
   const [composing, setComposing] = useState(false)
   const [reels, setReels] = useState(false)
+  const [museum, setMuseum] = useState(false)
   const discover = useDiscover(SEED_IDS)
   const cols = useColumns()
   const sentinel = useRef<HTMLDivElement>(null)
@@ -74,8 +83,8 @@ export default function App() {
   useEffect(() => {
     let q: string | null = null
     let needsHomepage = true
-    if (tab === 'trending') q = `created:>${daysAgo(45)} stars:>150`
-    if (tab === 'fresh') q = `created:>${daysAgo(10)} stars:>20`
+    if (tab === 'trending') q = LIVE_QUERY.trending()
+    if (tab === 'fresh') q = LIVE_QUERY.fresh()
     if (tab === 'search' && submitted) {
       q = `${submitted} in:name,description,topics stars:>10`
       needsHomepage = false
@@ -156,11 +165,25 @@ export default function App() {
 
   const close = useCallback(() => {
     setOpen(null)
+    history.replaceState(null, '', museum ? '#/museum' : '#/')
+  }, [museum])
+
+  const enterMuseum = useCallback(() => {
+    setMuseum(true)
+    history.replaceState(null, '', '#/museum')
+  }, [])
+  const leaveMuseum = useCallback(() => {
+    setMuseum(false)
     history.replaceState(null, '', '#/')
+  }, [])
+  const loadExhibit = useCallback(async (kind: 'trending' | 'fresh') => {
+    const list = await searchRepos(LIVE_QUERY[kind](), { needsHomepage: true })
+    return list.filter(looksLikeProduct).map((p) => ({ ...p, tags: inferTags(p) }))
   }, [])
 
   useEffect(() => {
     const fromHash = () => {
+      if (location.hash === '#/museum') return setMuseum(true)
       const m = location.hash.match(/^#\/p\/([^/]+\/[^/]+)$/)
       if (!m) return
       const id = decodeURIComponent(m[1])
@@ -207,6 +230,7 @@ export default function App() {
           </button>
         ))}
         {tab === 'search' && <button className="tab on">“{submitted}”</button>}
+        <button className="tab museum-tab" onClick={enterMuseum}>Museum</button>
         <button className="tab reels-tab" onClick={() => setReels(true)}>
           <Play size={11} /> Reels
         </button>
@@ -270,6 +294,11 @@ export default function App() {
           onOpen={openProject}
           onNearEnd={discover.loadMore}
         />
+      )}
+      {museum && (
+        <Suspense fallback={<div className="museum-wait">Opening the museum…</div>}>
+          <Museum curated={seed} pool={discover.items} loadLive={loadExhibit} covered={!!open} onOpen={openProject} onClose={leaveMuseum} />
+        </Suspense>
       )}
       {open && <ProjectSheet key={open.id + openTab} p={open} onClose={close} initialTab={openTab} />}
       {composing && (

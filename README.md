@@ -22,11 +22,12 @@ npm run dev        # http://localhost:5199
 | **Feed** | Masonry, image-first cards (RedNote style). Cover is picked automatically: first real screenshot/GIF in the README → GitHub's social card. Badges, logos and "star us" GIFs are filtered out. |
 | **For you** | Hand-picked starter projects with human one-liners (`src/seed.ts`), with stars, topics and descriptions pulled live from GitHub. Then it **keeps going forever**: as you scroll it pages through several GitHub searches (popular, rising, new, and topics like self-hosted, AI, games, macOS), keeping only repos with a live product and skipping lists/courses/docs. Category chips filter everything (discovered repos are auto-tagged from their topics). |
 | **Reels** | Full-screen, swipe-up (or ↓ / j·k) project reels. Each one plays the README screenshots/GIFs and a screenshot of the live site like a story (tap left/right to skip, hold to pause). **Try it live** swaps in the real website, phone-sized. Like, comment, save, share and jump to code from the side rail. |
+| **Museum** | A 3D sky garden you walk through as a little cloaked painter. 24 projects hang as paintings; step up to one (E, click or tap) and the **real product runs inside the frame**. Four collections, each at its own time of day: Curator’s picks (afternoon), For you (night), Trending (dusk), Fresh this week (morning). WASD/arrows, Shift to run, Space to jump, drag to look; on phones, drag left to walk and right to look. Sites that refuse embedding show their picture and a link. Code in `src/museum/`, plain three.js, loaded only when opened. |
 | **Trending / Fresh this week** | Live GitHub search for new repos gaining stars, **only ones with a live product URL**. |
 | **Search** | Any keyword; projects with a live site are listed first. |
 | **Project page** | Left: what it looks like (README screenshots, a screenshot of the live site, the **Try it live** embedded site). Right: what it is (pitch, stats, topics), Like / Save / Share, then tabs: **About** (README), **Contribute** (fork, browser editor, Codespace, clone command, live "good first issue" / "help wanted" list), **Comments**. |
 | **Share a project** | Paste a repo link → it pulls description, homepage, README images, stats → you pick a cover, write the one-liner, tag it, post. |
-| **Deep links** | `#/p/owner/name` opens a project directly. |
+| **Deep links** | `#/p/owner/name` opens a project directly, `#/museum` opens the museum. |
 
 ### Prototype limits (on purpose)
 - **No backend yet.** Likes, saves, comments and posts live in the browser's localStorage, so they're just yours.
@@ -48,6 +49,8 @@ src/
     Reels.tsx        full-screen swipeable project reels
     ProjectSheet.tsx project page: media / live preview / about / contribute / comments
     Composer.tsx     "Share a project" flow
+    Museum.tsx       the museum's screen: collections, wall label, live site in the frame
+  museum/          the 3D garden: engine (walking, camera), world, avatar, paintings, moods (time of day)
 ```
 
 ## Roadmap ideas

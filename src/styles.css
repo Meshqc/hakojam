@@ -68,7 +68,10 @@ a { color: var(--accent); }
 .tab { padding: 8px 14px; border-radius: 999px; font-weight: 600; color: var(--muted); display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .tab:hover { color: var(--ink); }
 .tab.on { color: var(--ink); background: var(--surface); box-shadow: var(--shadow); }
-.reels-tab { margin-left: auto; color: #fff; background: linear-gradient(90deg, #6d4aff, #b44cff 55%, #ff5c8a); box-shadow: 0 2px 10px rgba(180, 76, 255, 0.35); }
+.museum-tab { margin-left: auto; color: #3d2f4d; background: linear-gradient(#bfe6f7, #fff0d2 62%, #d3e88f); box-shadow: 0 2px 10px rgba(90, 160, 190, 0.3); }
+.museum-tab:hover { filter: brightness(1.04); }
+.museum-wait { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; background: linear-gradient(#5fb0e4, #fff0d2); color: #3d2f4d; font-weight: 600; }
+.reels-tab { color: #fff; background: linear-gradient(90deg, #6d4aff, #b44cff 55%, #ff5c8a); box-shadow: 0 2px 10px rgba(180, 76, 255, 0.35); }
 .reels-tab:hover { color: #fff; filter: brightness(1.08); }
 .tab .count { background: var(--accent); color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 7px; }
 .chips { display: flex; gap: 8px; padding: 8px 24px 4px; overflow-x: auto; scrollbar-width: none; }
@@ -271,6 +274,8 @@ a { color: var(--accent); }
   .topbar { padding: 10px 12px; gap: 10px; }
   .brand span, .hide-sm { display: none; }
   .tabs, .chips { padding-left: 12px; padding-right: 12px; }
+  /* keep Museum and Reels in view on phones */
+  .museum-tab, .reels-tab { order: -1; margin-left: 0; }
   .overlay { padding: 0; }
   .sheet { display: block; height: 100%; border-radius: 0; overflow-y: auto; }
   .sheet-media { height: 56vh; }

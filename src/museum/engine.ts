@@ -1,0 +1,469 @@
+import * as THREE from 'three'
+import type { Project } from '../types'
+import { Avatar } from './avatar'
+import { MOODS, type MoodName } from './moods'
+import { buildPaintings } from './paintings'
+import { GATE_Z, SUN, U, applyMood, islandR, terrainH } from './shading'
+import { PAINT_H, PAINT_W, buildSpots, buildWorld } from './world'
+
+export type Insets = { left: number; right: number; top: number; bottom: number }
+type Hooks = {
+  /** the painting you're standing by, or null */
+  onNear: (i: number | null) => void
+  /** clicked / pressed E on a painting */
+  onPick: (i: number) => void
+  /** first time the visitor moves */
+  onMoved: () => void
+  /** where the painting's picture sits on screen while inspecting (null while the camera travels) */
+  onRect: (r: { x: number; y: number; w: number; h: number } | null) => void
+}
+
+const WALK = 4.3, RUN = 7.6, HEAD = 1.15
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export class MuseumEngine {
+  private renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private cam = new THREE.PerspectiveCamera(50, 1, 0.1, 1200)
+  private spots = buildSpots()
+  private world: ReturnType<typeof buildWorld>
+  private art: ReturnType<typeof buildPaintings>
+  private avatar: Avatar
+  private proxies: THREE.Mesh[]
+
+  private pos = new THREE.Vector3(0, 0, GATE_Z + 1)
+  private vel = new THREE.Vector3()
+  private heading = Math.PI
+  private yaw = 0
+  private pitch = 0.2
+  private dist = 6.2
+  private distNow = 6.2
+  private lookIdle = 9
+  private grounded = true
+
+  private keys = new Set<string>()
+  private stick = { x: 0, y: 0, id: -1, ox: 0, oy: 0 }
+  private drag = { id: -1, x: 0, y: 0, moved: 0 }
+  private near: number | null = null
+  private moved = false
+
+  private focus: number | null = null
+  private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 }
+  private trip = { t: 1, dur: 1, p: new THREE.Vector3(), q: new THREE.Quaternion(), arc: 0 }
+  private rectSent = false
+
+  private mood: MoodName = 'golden'
+  private moodT = 0
+  private raf = 0
+  private last = 0
+  private time = 0
+  private dpr: number
+  private perf = { n: 0, sum: 0, wait: 5, before: 0, undo: null as (() => void) | null, done: false }
+  private off = new AbortController()
+  private ray = new THREE.Raycaster()
+  paused = false
+
+  constructor(private host: HTMLElement, private stickEl: HTMLElement, private hooks: Hooks, mood: MoodName) {
+    const t0 = performance.now()
+    const coarse = matchMedia('(pointer: coarse)').matches
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    this.dpr = Math.min(devicePixelRatio, coarse ? 1.5 : 1.75)
+    this.renderer.setPixelRatio(this.dpr)
+    this.renderer.domElement.className = 'mz-canvas'
+    this.renderer.domElement.tabIndex = 0
+    this.renderer.domElement.setAttribute('aria-label', 'Museum garden. Use W A S D or arrow keys to walk, E to view a painting.')
+    host.prepend(this.renderer.domElement)
+
+    applyMood(MOODS[mood], 1)
+    this.mood = mood
+    this.world = buildWorld(this.scene, this.spots, coarse ? 0.42 : 1)
+    this.art = buildPaintings(this.scene, this.spots)
+    this.avatar = new Avatar(this.scene)
+    const box = new THREE.BoxGeometry(PAINT_W + 0.7, PAINT_H + 0.7, 0.3)
+    this.proxies = this.spots.map((s) => {
+      const m = new THREE.Mesh(box)
+      m.position.copy(s.pos); m.rotation.y = s.yaw; m.updateMatrixWorld()
+      return m
+    })
+    this.world.solids.forEach((s) => s.updateMatrixWorld())
+
+    this.pos.y = terrainH(this.pos.x, this.pos.z)
+    this.place()
+    this.avatar.reset()
+    this.resize()
+    this.bind()
+
+    // arrive from above the clouds
+    if (!calm()) {
+      this.cam.position.set(34, 30, 92)
+      this.cam.lookAt(0, 5, 0)
+      this.startTrip(4.4, 0)
+    }
+    this.raf = requestAnimationFrame(this.loop)
+    if (import.meta.env.DEV) console.info(`museum built in ${Math.round(performance.now() - t0)}ms`)
+  }
+
+  /* ---------- public ---------- */
+  setMood(m: MoodName) { this.mood = m; this.moodT = 2.5 }
+  hang(p: Project[]) { this.art.hang(p) }
+  setInsets(i: Insets) {
+    this.insets = i
+    this.rectSent = false
+  }
+  /** Step up to painting i (or step back with null). */
+  inspect(i: number | null) {
+    if (i === this.focus) return
+    const from = this.focus
+    this.hooks.onRect(null)
+    this.rectSent = false
+    if (i === null) {
+      const s = this.spots[from!]
+      this.pos.set(s.pos.x + s.normal.x * 3.1, 0, s.pos.z + s.normal.z * 3.1)
+      this.pos.y = terrainH(this.pos.x, this.pos.z)
+      this.heading = s.yaw + Math.PI
+      this.yaw = s.yaw
+      this.pitch = 0.16
+      this.vel.set(0, 0, 0)
+      this.focus = null
+      this.startTrip(0.9, 0)
+      this.renderer.domElement.focus({ preventScroll: true })
+    } else {
+      this.focus = i
+      const d = this.cam.position.distanceTo(this.spots[i].pos)
+      this.startTrip(THREE.MathUtils.clamp(0.75 + d * 0.035, 0.9, 2.1), d > 14 ? Math.min(5, d * 0.12) : 0)
+    }
+    this.keys.clear()
+  }
+  get canvas() { return this.renderer.domElement }
+
+  dispose() {
+    cancelAnimationFrame(this.raf)
+    this.off.abort()
+    this.art.stop()
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh
+      m.geometry?.dispose()
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : []
+      for (const mt of mats) {
+        const map = (mt as THREE.MeshBasicMaterial).map
+        map?.dispose()
+        const pic = (mt as THREE.ShaderMaterial).uniforms?.uPic?.value as THREE.Texture | undefined
+        pic?.dispose()
+        mt.dispose()
+      }
+    })
+    U.uMap.value?.dispose()
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()
+    this.renderer.domElement.remove()
+  }
+
+  /* ---------- input ---------- */
+  private bind() {
+    const el = this.renderer.domElement, signal = this.off.signal
+    const busy = (e: KeyboardEvent) => this.paused || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName ?? '')
+    addEventListener('keydown', (e) => {
+      if (busy(e) || this.focus !== null) return
+      // let buttons keep their own Enter / Space
+      if ((e.code === 'Space' || e.code === 'Enter') && (e.target as HTMLElement).tagName === 'BUTTON') return
+      if (/^(Arrow|Key[WASD]$|Space)/.test(e.code)) e.preventDefault()
+      if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat && this.near !== null) return this.hooks.onPick(this.near)
+      if (e.code === 'Space' && this.grounded && !e.repeat) { this.vel.y = 5.4; this.grounded = false }
+      this.keys.add(e.code)
+    }, { signal })
+    addEventListener('keyup', (e) => this.keys.delete(e.code), { signal })
+    addEventListener('blur', () => this.keys.clear(), { signal })
+
+    el.addEventListener('pointerdown', (e) => {
+      if (this.focus !== null) return
+      el.focus({ preventScroll: true })
+      el.setPointerCapture(e.pointerId)
+      const r = el.getBoundingClientRect()
+      if (e.pointerType === 'touch' && e.clientX - r.left < r.width * 0.45 && e.clientY - r.top > r.height * 0.35 && this.stick.id < 0) {
+        this.stick = { x: 0, y: 0, id: e.pointerId, ox: e.clientX, oy: e.clientY }
+        this.stickEl.style.cssText = `left:${e.clientX - r.left}px;top:${e.clientY - r.top}px;opacity:1`
+      } else if (this.drag.id < 0) this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 }
+    }, { signal })
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerId === this.stick.id) {
+        const dx = e.clientX - this.stick.ox, dy = e.clientY - this.stick.oy, l = Math.hypot(dx, dy) || 1, k = Math.min(1, l / 46)
+        this.stick.x = (dx / l) * k; this.stick.y = (dy / l) * k
+        this.stickEl.style.setProperty('--kx', `${this.stick.x * 34}px`)
+        this.stickEl.style.setProperty('--ky', `${this.stick.y * 34}px`)
+      } else if (e.pointerId === this.drag.id) {
+        const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y
+        this.drag.x = e.clientX; this.drag.y = e.clientY
+        this.drag.moved += Math.abs(dx) + Math.abs(dy)
+        if (this.drag.moved > 5 && this.focus === null) {
+          this.yaw -= dx * 0.0052
+          this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0038, -0.22, 1.05)
+          this.lookIdle = 0
+        }
+      } else if (e.pointerType === 'mouse' && this.focus === null) el.style.cursor = this.hit(e) !== null ? 'pointer' : 'grab'
+    }, { signal })
+    const up = (e: PointerEvent) => {
+      if (e.pointerId === this.stick.id) {
+        // a quick tap on the walking side still picks paintings
+        const tap = Math.hypot(this.stick.x, this.stick.y) < 0.12
+        this.stick = { x: 0, y: 0, id: -1, ox: 0, oy: 0 }
+        this.stickEl.style.cssText = 'opacity:0'
+        if (tap && e.type === 'pointerup') this.pick(e)
+      } else if (e.pointerId === this.drag.id) {
+        this.drag.id = -1
+        if (this.drag.moved <= 5 && e.type === 'pointerup') this.pick(e)
+      }
+    }
+    el.addEventListener('pointerup', up, { signal })
+    el.addEventListener('pointercancel', up, { signal })
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault()
+      if (this.focus === null) this.dist = THREE.MathUtils.clamp(this.dist * Math.exp(e.deltaY * 0.0012), 3, 14)
+    }, { signal, passive: false })
+    const ro = new ResizeObserver(() => this.resize())
+    ro.observe(this.host)
+    signal.addEventListener('abort', () => ro.disconnect())
+  }
+  private pick(e: PointerEvent) {
+    if (this.focus !== null) return
+    const i = this.hit(e)
+    if (i !== null) this.hooks.onPick(i)
+  }
+  private ndc = new THREE.Vector2()
+  private hit(e: PointerEvent): number | null {
+    const r = this.renderer.domElement.getBoundingClientRect()
+    this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
+    this.ray.setFromCamera(this.ndc, this.cam)
+    this.ray.far = 46
+    const h = this.ray.intersectObjects(this.proxies)[0]
+    if (!h) return null
+    const i = this.proxies.indexOf(h.object as THREE.Mesh)
+    const facing = this.spots[i].normal.dot(this.ray.ray.direction) < 0
+    return facing && this.art.paintings[i].project ? i : null
+  }
+  private resize() {
+    const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1
+    this.renderer.setSize(w, h, false)
+    this.cam.aspect = w / h
+    this.cam.fov = w < h ? 62 : 50
+    this.cam.updateProjectionMatrix()
+    this.rectSent = false
+    if (this.time) this.renderer.render(this.scene, this.cam) // resizing wipes the canvas; don't show a blank frame
+  }
+
+  /* ---------- simulation ---------- */
+  private place() {
+    this.avatar.root.position.copy(this.pos)
+    this.avatar.root.rotation.y = this.heading
+  }
+  private startTrip(dur: number, arc: number) {
+    this.trip.p.copy(this.cam.position)
+    this.trip.q.copy(this.cam.quaternion)
+    this.trip.dur = calm() ? 0.001 : dur
+    this.trip.arc = arc
+    this.trip.t = 0
+  }
+
+  private walk(dt: number) {
+    const k = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0)
+    let ix = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + this.stick.x
+    let iz = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp') + this.stick.y
+    const mag = Math.min(1, Math.hypot(ix, iz))
+    if (mag > 0.08) {
+      const l = Math.hypot(ix, iz); ix /= l; iz /= l
+      if (!this.moved) { this.moved = true; this.hooks.onMoved() }
+      if (this.trip.t < 1 && this.trip.dur > 2.5) this.trip.t = Math.max(this.trip.t, 0.72) // skip the fly-in
+    }
+    const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Math.hypot(this.stick.x, this.stick.y) > 0.93
+    const sp = mag > 0.08 ? mag * (run ? RUN : WALK) : 0
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw)
+    const tx = (ix * c + iz * s) * sp, tz = (-ix * s + iz * c) * sp
+    const a = 1 - Math.exp(-dt * (this.grounded ? 10 : 3))
+    this.vel.x += (tx - this.vel.x) * a
+    this.vel.z += (tz - this.vel.z) * a
+    this.vel.y -= 15 * dt
+    this.pos.addScaledVector(this.vel, dt)
+
+    // stone, trunks, frames and the island's edge
+    const push = (x: number, z: number, r: number) => {
+      const dx = this.pos.x - x, dz = this.pos.z - z, d = Math.hypot(dx, dz)
+      if (d < r && d > 1e-4) { this.pos.x = x + (dx / d) * r; this.pos.z = z + (dz / d) * r }
+    }
+    for (const o of this.world.circles) push(o.x, o.z, o.r + 0.32)
+    this.spots.forEach((q, i) => {
+      if (!this.art.paintings[i].project) return
+      if (!q.outer) push(q.pos.x, q.pos.z, 2.0)
+      const rx = q.normal.z, rz = -q.normal.x, half = PAINT_W / 2 + 0.2
+      const t = THREE.MathUtils.clamp((this.pos.x - q.pos.x) * rx + (this.pos.z - q.pos.z) * rz, -half, half)
+      push(q.pos.x + rx * t, q.pos.z + rz * t, 0.5)
+    })
+    const r = Math.hypot(this.pos.x, this.pos.z), max = islandR(Math.atan2(this.pos.x, this.pos.z)) - 2.6
+    if (r > max) { this.pos.x *= max / r; this.pos.z *= max / r }
+
+    const h = terrainH(this.pos.x, this.pos.z)
+    if (this.pos.y <= h || (this.grounded && this.pos.y < h + 0.25)) {
+      if (!this.grounded) this.avatar.land(-this.vel.y)
+      this.pos.y = h; this.vel.y = 0; this.grounded = true
+    }
+
+    const speed = Math.hypot(this.vel.x, this.vel.z)
+    let turn = 0
+    if (speed > 0.35) {
+      turn = wrap(Math.atan2(this.vel.x, this.vel.z) - this.heading)
+      this.heading += turn * (1 - Math.exp(-dt * 11))
+      // the camera drifts round behind you unless you're steering it
+      this.lookIdle += dt
+      if (this.lookIdle > 0.9 && this.drag.id < 0) {
+        const want = wrap(this.heading + Math.PI - this.yaw)
+        this.yaw += Math.sin(want) * dt * 0.75 * Math.min(1, speed / WALK)
+        this.pitch += (0.2 - this.pitch) * dt * 0.35
+      }
+    }
+    this.place()
+    this.avatar.update(dt, this.time, speed, this.grounded ? 0 : 1, turn)
+
+    // which painting are we admiring?
+    let best: number | null = null, bd = 3.8
+    this.spots.forEach((q, i) => {
+      if (!this.art.paintings[i].project) return
+      const dx = this.pos.x - q.pos.x - q.normal.x * 2.4, dz = this.pos.z - q.pos.z - q.normal.z * 2.4
+      const front = (this.pos.x - q.pos.x) * q.normal.x + (this.pos.z - q.pos.z) * q.normal.z
+      // prefer the one you're facing
+      const l = Math.hypot(this.pos.x - q.pos.x, this.pos.z - q.pos.z) || 1
+      const facing = ((q.pos.x - this.pos.x) * Math.sin(this.heading) + (q.pos.z - this.pos.z) * Math.cos(this.heading)) / l
+      const d = Math.hypot(dx, dz) - facing * 1.8
+      if (front > 0 && d < bd) { bd = d; best = i }
+    })
+    if (best !== this.near) { this.near = best; this.hooks.onNear(best) }
+  }
+
+  /** While you look at a painting, the wanderer strolls over and looks too. */
+  private admire(dt: number) {
+    const s = this.spots[this.focus!], rx = s.normal.z, rz = -s.normal.x, off = 0.9
+    const tx = s.pos.x - rx * off + s.normal.x * 1.7, tz = s.pos.z - rz * off + s.normal.z * 1.7
+    let dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx, dz)
+    if (d > 7) { const k = 5 / d; this.pos.x = tx - dx * k; this.pos.z = tz - dz * k; dx *= k; dz *= k; d = 5; this.place(); this.avatar.reset() }
+    const sp = d > 0.08 ? Math.min(5.5, d * 4) : 0
+    if (sp) { this.pos.x += (dx / d) * sp * dt; this.pos.z += (dz / d) * sp * dt }
+    const want = d > 0.4 ? Math.atan2(dx, dz) : Math.atan2(rx * 0.7 - s.normal.x, rz * 0.7 - s.normal.z)
+    this.heading += wrap(want - this.heading) * (1 - Math.exp(-dt * 7))
+    this.pos.y = terrainH(this.pos.x, this.pos.z)
+    this.vel.set(0, 0, 0)
+    this.grounded = true
+    this.place()
+    this.avatar.update(dt, this.time, d > 0.15 ? sp : 0, 0, 0)
+  }
+
+  private want = { p: new THREE.Vector3(), q: new THREE.Quaternion() }
+  private m4 = new THREE.Matrix4()
+  private v1 = new THREE.Vector3()
+  private v2 = new THREE.Vector3()
+
+  private followPose(dt: number) {
+    const head = this.v1.set(this.pos.x, this.pos.y + HEAD, this.pos.z)
+    const cp = Math.cos(this.pitch)
+    const dir = this.v2.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp)
+    this.ray.set(head, dir)
+    this.ray.far = this.dist
+    const h = this.ray.intersectObjects([...this.proxies.filter((_, i) => this.art.paintings[i].project), ...this.world.solids])[0]
+    const max = h ? Math.max(1.6, h.distance - 0.35) : this.dist
+    this.distNow += (max - this.distNow) * (1 - Math.exp(-dt * (max < this.distNow ? 16 : 3.5)))
+    const p = this.want.p.copy(head).addScaledVector(dir, this.distNow)
+    p.y = Math.max(p.y, terrainH(p.x, p.z) + 0.3)
+    head.y += 0.45
+    this.want.q.setFromRotationMatrix(this.m4.lookAt(p, head, THREE.Object3D.DEFAULT_UP))
+  }
+  /** Square-on view that puts the picture exactly inside the free area of the screen. */
+  private inspectPose() {
+    const s = this.spots[this.focus!], W = this.host.clientWidth, H = this.host.clientHeight, i = this.insets
+    const fw = Math.max(80, W - i.left - i.right), fh = Math.max(60, H - i.top - i.bottom)
+    const px = Math.min(fw, fh * (PAINT_W / PAINT_H)) // picture width in pixels
+    const m = PAINT_W / px // metres per pixel at the picture
+    const d = (m * H) / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)))
+    const cx = i.left + fw / 2 - W / 2, cy = i.top + fh / 2 - H / 2
+    const rx = s.normal.z, rz = -s.normal.x
+    this.want.p.set(s.pos.x + s.normal.x * d - rx * cx * m, s.pos.y + cy * m, s.pos.z + s.normal.z * d - rz * cx * m)
+    this.v1.copy(this.want.p).sub(s.normal)
+    this.want.q.setFromRotationMatrix(this.m4.lookAt(this.want.p, this.v1, THREE.Object3D.DEFAULT_UP))
+    return { x: W / 2 + cx - px / 2, y: H / 2 + cy - (px * PAINT_H) / PAINT_W / 2, w: px, h: (px * PAINT_H) / PAINT_W }
+  }
+
+  step(dt: number) {
+    this.time += dt
+    U.uTime.value = this.time
+    if (this.moodT > 0) { this.moodT -= dt; applyMood(MOODS[this.mood], this.moodT <= 0 ? 1 : 1 - Math.exp(-dt * 2.6)) }
+
+    if (this.focus === null) this.walk(dt)
+    else this.admire(dt)
+
+    this.art.paintings.forEach((p, i) => {
+      if (!p.project) return
+      const u = p.picture.material.uniforms, on = this.focus === i || (this.focus === null && this.near === i) ? 1 : 0
+      p.near += (on - p.near) * (1 - Math.exp(-dt * 5))
+      u.uNear.value = p.near
+      if (u.uShow.value > 0 && u.uShow.value < 1) u.uShow.value = Math.min(1, u.uShow.value + dt * 0.62)
+      p.group.position.y = p.spot.pos.y + Math.sin(this.time * 0.8 + i * 1.7) * 0.055 * (this.focus === i ? 0 : 1)
+      p.group.position.x = p.spot.pos.x + p.spot.normal.x * p.near * 0.1 * (this.focus === i ? 0 : 1)
+      p.group.position.z = p.spot.pos.z + p.spot.normal.z * p.near * 0.1 * (this.focus === i ? 0 : 1)
+    })
+
+    const rect = this.focus === null ? (this.followPose(dt), null) : this.inspectPose()
+    const t = this.trip
+    if (t.t < 1) {
+      t.t = Math.min(1, t.t + dt / t.dur)
+      const k = ease(t.t)
+      this.cam.position.lerpVectors(t.p, this.want.p, k)
+      this.cam.position.y += Math.sin(Math.PI * k) * t.arc
+      this.cam.quaternion.slerpQuaternions(t.q, this.want.q, k)
+    } else {
+      this.cam.position.copy(this.want.p)
+      this.cam.quaternion.copy(this.want.q)
+      if (rect && !this.rectSent) { this.rectSent = true; this.hooks.onRect(rect) }
+    }
+
+    const h = this.pos.y - terrainH(this.pos.x, this.pos.z)
+    U.uPlayer.value.set(this.pos.x, h, this.pos.z)
+    const f = this.v1.set(0, 0, -1).applyQuaternion(this.cam.quaternion)
+    const fl = Math.hypot(f.x, f.z) || 1
+    ;(U.uFocus.value as THREE.Vector2).set(this.cam.position.x + (f.x / fl) * 25, this.cam.position.z + (f.z / fl) * 25)
+    this.world.clouds.rotation.y = this.time * 0.0022
+    this.renderer.render(this.scene, this.cam)
+  }
+
+  private loop = (now: number) => {
+    this.raf = requestAnimationFrame(this.loop)
+    const raw = this.last ? (now - this.last) / 1000 : 0.016
+    this.last = now
+    if (document.hidden || this.paused) return
+    this.step(Math.min(raw, 0.05))
+    // keep it smooth: shed pixels, then grass, on slower machines
+    const p = this.perf
+    if (p.done) return
+    if (p.wait > 0) { p.wait -= raw; return }
+    p.sum += raw
+    if (++p.n < 45) return
+    const avg = p.sum / p.n
+    p.n = p.sum = 0
+    // if the last cut didn't help, the limit is elsewhere (a capped display, a busy tab): give it back
+    if (p.undo && avg > p.before * 0.93) { p.undo(); p.done = true; return }
+    p.undo = null
+    if (avg < 0.024) return
+    const g = this.world.grass, dpr = this.dpr, blades = g.geo.instanceCount
+    const setDpr = (v: number) => { this.dpr = v; this.renderer.setPixelRatio(v); this.resize() }
+    if (dpr > 1) { setDpr(Math.max(1, dpr - 0.375)); p.undo = () => setDpr(dpr) }
+    else if (blades > g.full * 0.3) { g.geo.instanceCount = Math.round(blades * 0.65); p.undo = () => { g.geo.instanceCount = blades } }
+    else p.done = true
+    p.before = avg
+    p.wait = 0.6
+  }
+
+  /** test hook (dev only): jump somewhere and look a certain way */
+  debug(x: number, z: number, yaw: number, pitch = 0.2, dist = 6.2) {
+    this.pos.set(x, terrainH(x, z), z)
+    this.yaw = yaw; this.pitch = pitch; this.dist = this.distNow = dist; this.heading = yaw + Math.PI
+    this.trip.t = 1
+    this.place(); this.avatar.reset()
+    return { sun: SUN.toArray(), dpr: this.dpr, grass: this.world.grass.geo.instanceCount, info: { ...this.renderer.info.render } }
+  }
+}

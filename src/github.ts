@@ -219,9 +219,13 @@ export function parseRepoRef(input: string): string | null {
 
 const NOT_A_PRODUCT = /awesome|interview|roadmap|cheat-?sheet|tutorial|course|\bbooks?\b|leetcode|algorithms|public-apis|system-design|resources|curated|learn|guide|docs$|examples?$|dotfiles|homework|papers/i
 
+/** Adult-image tools and pirated-software bait are common in "new and rising" searches. */
+const NOT_FOR_THE_WALL = /nsfw|uncensored|undress|nudif|deep-?fake|porn|hentai|\bcrack(ed)?\b|keygen|license-key|activator|\baimbot\b/i
+
 /** Repos that are a thing you can use/see (have a live site), not lists, courses or docs. */
 export function looksLikeProduct(p: Project): boolean {
   if (!p.homepage) return false
+  if (NOT_FOR_THE_WALL.test([p.name.replace(/_/g, '-'), p.description, ...p.topics].join(' '))) return false
   if (NOT_A_PRODUCT.test(p.name) || NOT_A_PRODUCT.test(p.description.slice(0, 80))) return false
   return !p.topics.some((t) => /awesome|interview|tutorial|education|roadmap|books|course/.test(t))
 }
