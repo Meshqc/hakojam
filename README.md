@@ -19,9 +19,9 @@ npm run dev        # http://localhost:5199
 
 | | |
 |---|---|
+| **Homepage** | The museum's front garden: each tab is a different time of day (`src/assets/garden`, rendered from the 3D scene), and projects hang below as framed pictures. |
 | **Feed** | Masonry, image-first cards (RedNote style). Cover is picked automatically: first real screenshot/GIF in the README → GitHub's social card. Badges, logos and "star us" GIFs are filtered out. |
 | **For you** | Hand-picked starter projects with human one-liners (`src/seed.ts`), with stars, topics and descriptions pulled live from GitHub. Then it **keeps going forever**: as you scroll it pages through several GitHub searches (popular, rising, new, and topics like self-hosted, AI, games, macOS), keeping only repos with a live product and skipping lists/courses/docs. Category chips filter everything (discovered repos are auto-tagged from their topics). |
-| **Reels** | Full-screen, swipe-up (or ↓ / j·k) project reels. Each one plays the README screenshots/GIFs and a screenshot of the live site like a story (tap left/right to skip, hold to pause). **Try it live** swaps in the real website, phone-sized. Like, comment, save, share and jump to code from the side rail. |
 | **Museum** | A 3D sky garden you walk through as a little cloaked painter. 24 projects hang as paintings; step up to one (E, click or tap) and the **real product runs inside the frame**. Four collections, each at its own time of day: Curator’s picks (afternoon), For you (night), Trending (dusk), Fresh this week (morning). WASD/arrows, Shift to run, Space to jump, drag to look; on phones, drag left to walk and right to look. Sites that refuse embedding show their picture and a link. Code in `src/museum/`, plain three.js, loaded only when opened. |
 | **Trending / Fresh this week** | Live GitHub search for new repos gaining stars, **only ones with a live product URL**. |
 | **Search** | Any keyword; projects with a live site are listed first. |
@@ -46,7 +46,6 @@ src/
   discover.ts      endless discovery stream (paged GitHub searches, product filter)
   components/
     Card.tsx         feed card (lazy README cover lookup)
-    Reels.tsx        full-screen swipeable project reels
     ProjectSheet.tsx project page: media / live preview / about / contribute / comments
     Composer.tsx     "Share a project" flow
     Museum.tsx       the museum's screen: collections, wall label, live site in the frame

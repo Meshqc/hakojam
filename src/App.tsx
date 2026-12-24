@@ -1,9 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Card } from './components/Card'
 import { Composer } from './components/Composer'
-import { Play, Plus, Search } from './components/Icons'
+import { Garden, type Sky } from './components/Garden'
+import { Chevron, Plus, Search } from './components/Icons'
 import { ProjectSheet } from './components/ProjectSheet'
-import { Reels } from './components/Reels'
 import { useDiscover } from './discover'
 import { RateLimitError, fetchRepos, getRepo, inferTags, looksLikeProduct, searchRepos } from './github'
 import { SEED_PROJECTS, TAGS } from './seed'
@@ -27,6 +27,15 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'fresh', label: 'Fresh this week' },
   { key: 'saved', label: 'Saved' },
 ]
+
+/** Every tab has its own time of day, like the museum's collections. */
+const SCENES: Record<Tab, { sky: Sky; title: string }> = {
+  foryou: { sky: 'afternoon', title: 'See what GitHub projects actually do' },
+  trending: { sky: 'dusk', title: 'What everyone is starring right now' },
+  fresh: { sky: 'morning', title: 'Brand new this week' },
+  saved: { sky: 'night', title: 'The ones you wanted to keep' },
+  search: { sky: 'afternoon', title: '' },
+}
 
 type SheetTab = 'about' | 'contribute' | 'comments'
 
@@ -63,11 +72,18 @@ export default function App() {
   const [open, setOpen] = useState<Project | null>(null)
   const [openTab, setOpenTab] = useState<SheetTab>('about')
   const [composing, setComposing] = useState(false)
-  const [reels, setReels] = useState(false)
   const [museum, setMuseum] = useState(false)
   const discover = useDiscover(SEED_IDS)
   const cols = useColumns()
+  const [scrolled, setScrolled] = useState(false)
   const sentinel = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const f = () => setScrolled(scrollY > 30)
+    f()
+    addEventListener('scroll', f, { passive: true })
+    return () => removeEventListener('scroll', f)
+  }, [])
 
   // Enrich the curated feed with live stars/descriptions (2–3 requests total, cached 30 min)
   useEffect(() => {
@@ -200,11 +216,11 @@ export default function App() {
 
   return (
     <>
-      <header className="topbar">
-        <div className="brand" onClick={() => { setTab('foryou'); setTag(null) }}>
+      <header className={'topbar' + (scrolled ? ' solid' : '')}>
+        <button className="brand" onClick={() => { setTab('foryou'); setTag(null); scrollTo({ top: 0 }) }}>
           <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
-          <span className="wordmark">mesh<b>feed</b></span>
-        </div>
+          <span className="wordmark">meshfeed</span>
+        </button>
         <form
           className="search"
           onSubmit={(e) => {
@@ -222,18 +238,21 @@ export default function App() {
         </button>
       </header>
 
-      <nav className="tabs">
+      <Garden sky={SCENES[tab].sky}>
+        <div className="garden-copy" key={tab}>
+          <h1>{tab === 'search' ? `Projects for “${submitted}”` : SCENES[tab].title}</h1>
+          <button className="enter" onClick={enterMuseum}>Walk through the museum <Chevron size={17} /></button>
+        </div>
+      </Garden>
+
+      <div className="wall">
+      <nav className="tabs" aria-label="Collections">
         {TABS.map((t) => (
-          <button key={t.key} className={'tab' + (tab === t.key ? ' on' : '')} onClick={() => setTab(t.key)}>
+          <button key={t.key} className={'tab' + (tab === t.key ? ' on' : '')} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
             {t.label}
             {t.key === 'saved' && Object.keys(saves).length > 0 && <span className="count">{Object.keys(saves).length}</span>}
           </button>
         ))}
-        {tab === 'search' && <button className="tab on">“{submitted}”</button>}
-        <button className="tab museum-tab" onClick={enterMuseum}>Museum</button>
-        <button className="tab reels-tab" onClick={() => setReels(true)}>
-          <Play size={11} /> Reels
-        </button>
       </nav>
 
       {tab === 'foryou' && (
@@ -287,14 +306,8 @@ export default function App() {
         </p>
       )}
 
-      {reels && (
-        <Reels
-          projects={tab === 'foryou' && feed.length ? feed : [...posts, ...seed, ...discover.items]}
-          onClose={() => setReels(false)}
-          onOpen={openProject}
-          onNearEnd={discover.loadMore}
-        />
-      )}
+      </div>
+
       {museum && (
         <Suspense fallback={<div className="museum-wait">Opening the museum…</div>}>
           <Museum curated={seed} pool={discover.items} loadLive={loadExhibit} covered={!!open} onOpen={openProject} onClose={leaveMuseum} />

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { avatar, getCover, ogImage, peekCover } from '../github'
 import { useSocial } from '../social'
 import type { Project } from '../types'
-import { compact, hostOf, langColor } from '../util'
+import { compact, hostOf } from '../util'
 import { Chat, Heart, Star } from './Icons'
 
 /** Cover = the project's own cover if posted with one, else first real screenshot in its README, else GitHub's card. */
@@ -40,23 +40,29 @@ export function Card({ p, onOpen }: { p: Project; onOpen: (p: Project) => void }
 
   return (
     <article className="card" onClick={() => onOpen(p)}>
-      <div className="card-media" ref={ref}>
-        {src ? <img
-            src={src}
-            alt=""
-            loading="lazy"
-            onError={fallback}
-            onLoad={(e) => (e.currentTarget.naturalWidth < 300 || e.currentTarget.naturalHeight < 180) && fallback()}
-          /> : <div className="skeleton" />}
-        {p.homepage && <span className="live-pill">● Live · {hostOf(p.homepage)}</span>}
+      <div className="frame">
+        <div className="card-media" ref={ref}>
+          {src ? <img
+              src={src}
+              alt=""
+              loading="lazy"
+              onError={fallback}
+              onLoad={(e) => {
+                const { naturalWidth: w, naturalHeight: h } = e.currentTarget
+                if (w < 300 || h < 180 || w / h > 4) fallback() // too small, or a strip banner
+              }}
+            /> : <div className="skeleton" />}
+        </div>
       </div>
       <div className="card-body">
-        <h3 className="card-title">{p.pitch || p.description || p.name}</h3>
-        <div className="card-repo">
-          <span className="lang-dot" style={{ background: langColor(p.language) }} />
-          {p.name}
-          {p.postedBy && <span className="posted-chip">posted by {p.postedBy}</span>}
-        </div>
+        <h3 className="card-name">{p.name}</h3>
+        <p className="card-pitch">{p.pitch || p.description || 'No description yet.'}</p>
+        {(p.homepage || p.postedBy) && (
+          <div className="card-live">
+            {p.homepage && <span><i /> {hostOf(p.homepage)}</span>}
+            {p.postedBy && <span className="posted-chip">posted by {p.postedBy}</span>}
+          </div>
+        )}
         <div className="card-meta">
           <span className="owner">
             <img src={avatar(p.owner, 40)} alt="" />
