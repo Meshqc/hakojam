@@ -12,7 +12,8 @@ const projects = Array.from({ length: COUNT }, (_, i) => ({
   topics: [], tags: ['AI'], stars: 1000 - i, face: i + 1, pick: i < 24, createdAt: new Date(Date.now() - (i < 30 ? 5 : 200) * 864e5).toISOString(),
   pics: { ratio: 1.6, page: true, phone: true, embed: i % 2 === 0, at: '2026-01-01' },
 }))
-const issues = { 'maker0/thing0': [{ number: 1, title: 'Tie a better knot', url: 'https://github.com/maker0/thing0/issues/1', createdAt: '2026-01-01T00:00:00Z', comments: 0, labels: ['good first issue'] }] }
+const task = (i, title, more = {}) => ({ number: 1, title, url: `https://github.com/maker${i}/thing${i}/issues/1`, createdAt: new Date(Date.now() - 864e5).toISOString(), comments: 0, labels: ['good first issue'], ...more })
+const issues = { 'maker0/thing0': [task(0, 'Tie a better knot')], 'maker2/thing2': [task(2, 'Paint the tail', { labels: ['help wanted'] })], 'maker3/thing3': [task(3, 'Someone has this', { prs: 2 })] }
 
 let server, browser, home
 before(async () => {
@@ -23,7 +24,7 @@ before(async () => {
 after(async () => { await browser?.close(); await server?.close() })
 
 /** Opens the site; `api` answers GitHub's API, `broken` takes the collection away. */
-async function open(t, { width = 1280, hash = '', api, broken, social } = {}) {
+async function open(t, { width = 1280, hash = '', api, broken, social, asks = issues } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 } })
   t.after(() => ctx.close())
   const lookups = [], errors = []
@@ -34,7 +35,7 @@ async function open(t, { width = 1280, hash = '', api, broken, social } = {}) {
     if (!u.pathname.startsWith('/catalog/')) return r.continue()
     if (broken) return r.fulfill({ status: 404, body: '' })
     if (u.pathname.endsWith('catalog.json')) return r.fulfill({ json: { projects } })
-    if (u.pathname.endsWith('issues.json')) return r.fulfill({ json: issues })
+    if (u.pathname.endsWith('issues.json')) return r.fulfill({ json: asks })
     return r.fulfill({ contentType: 'image/png', body: PICTURE })
   })
   if (social) await ctx.addInitScript((s) => localStorage.setItem('rf:social:v1', s), JSON.stringify(social))
@@ -50,7 +51,7 @@ for (const width of [375, 1440])
     const { page, lookups, errors } = await open(t, { width })
     await page.locator('.card').first().waitFor()
     const end = page.getByText(`That’s all ${COUNT}`)
-    for (let i = 0; i < 40 && !(await end.count()); i++) { await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(100) }
+    for (let i = 0; i < 150 && !(await end.count()); i++) { await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(100) }
     assert.equal(await page.locator('.card').count(), COUNT)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing sticks out sideways')
     await page.evaluate(() => scrollTo(0, 0))
@@ -84,6 +85,30 @@ test('search stays here until you ask for all of GitHub, and explains the limit'
   await page.getByRole('button', { name: 'Search all of GitHub' }).click()
   await page.getByText(/Try again in (19|20|21) minutes/).waitFor()
   assert.equal(lookups.length, 1)
+})
+
+test('Lend a hand lists free tasks first, filters them, and opens the project', async (t) => {
+  const { page, lookups, errors } = await open(t, { width: 375, hash: '#/help' })
+  await page.getByText('2 tasks from 2 projects').waitFor()
+  assert.equal(await page.getByText('Someone has this').count(), 0)
+  await page.getByRole('button', { name: 'Nobody on it yet' }).click()
+  await page.getByText('2 already trying').waitFor()
+  await page.getByRole('button', { name: 'Good for beginners' }).click()
+  await page.getByText('Paint the tail').waitFor({ state: 'detached' })
+  await page.getByLabel('Topic').selectOption('Media')
+  await page.getByText('Nothing matches').waitFor()
+  await page.getByLabel('Topic').selectOption('')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
+  await page.getByRole('button', { name: 'About thing0' }).click()
+  await page.getByText('Start in one tap').waitFor()
+  assert.deepEqual([...lookups, ...errors], [])
+})
+
+test('a collection that does not say who is on a task makes no claim about it', async (t) => {
+  const { page, errors } = await open(t, { hash: '#/help', asks: { 'maker0/thing0': issues['maker0/thing0'] } })
+  await page.getByText('1 task from 1 project,').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Nobody on it yet' }).count(), 0)
+  assert.deepEqual(errors, [])
 })
 
 test('a post keeps the website its author typed', async (t) => {

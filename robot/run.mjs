@@ -21,7 +21,8 @@ const today = new Date().toISOString().slice(0, 10)
 const before = new Map(read('catalog.json', { projects: [] }).projects.map((p) => [p.id.toLowerCase(), p]))
 const skipped = read('skipped.json', {})
 
-const { projects: found, issues } = await collect(MAX * 2, [...before.values()].filter((p) => age(p.seenAt ?? today) < FORGET_AFTER).map((p) => ({ ...p, seenAt: p.seenAt ?? today })))
+const asking = new Set(Object.entries(read('issues.json', {})).filter(([, l]) => l.some((i) => age(i.createdAt) < 365)).map(([id]) => id))
+const { projects: found, issues } = await collect(MAX * 2, [...before.values()].filter((p) => age(p.seenAt ?? today) < FORGET_AFTER).map((p) => ({ ...p, seenAt: p.seenAt ?? today })), asking)
 if (found.length < 100) throw new Error(`Only ${found.length} projects found; keeping the last catalogue`)
 console.log(`found ${found.length} projects, ${before.size} already hung`)
 

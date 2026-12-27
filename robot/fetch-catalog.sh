@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the newest collection into public/catalog. Needs GH_TOKEN in the environment.
 set -euo pipefail
-repo="${GITHUB_REPOSITORY:-Meshqc/meshfeed}"
+repo="${GITHUB_REPOSITORY:-Meshqc/hakojam}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 name="$(gh release view catalog -R "$repo" --json assets --jq '.assets | map(select(.state == "uploaded")) | sort_by(.createdAt) | last | .name')" # an upload that was cut off is not "uploaded"

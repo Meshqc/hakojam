@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { catalogIssues, isFree } from '../catalog'
 import { avatar } from '../github'
 import { MuseumEngine } from '../museum/engine'
 import type { MoodName } from '../museum/moods'
 import '../museum/museum.css'
 import { useSocial } from '../social'
-import type { Project } from '../types'
-import { compact, hostOf } from '../util'
+import type { Issue, Project } from '../types'
+import { compact, hostOf, timeAgo } from '../util'
 import { Bookmark, Chat, Chevron, Close, External, Heart, Play, Star } from './Icons'
 
-export type Exhibit = 'picks' | 'foryou' | 'trending' | 'fresh'
+export type Exhibit = 'picks' | 'foryou' | 'trending' | 'fresh' | 'help'
 const EXHIBITS: { key: Exhibit; label: string; line: string; mood: MoodName }[] = [
   { key: 'picks', label: 'Curator’s picks', line: 'Twenty-four favourites, hung in the afternoon sun', mood: 'golden' },
   { key: 'foryou', label: 'For you', line: 'Hung around what you like and save', mood: 'night' },
   { key: 'trending', label: 'Trending', line: 'What everyone is starring at dusk', mood: 'dusk' },
   { key: 'fresh', label: 'Fresh this week', line: 'New work, still drying in the morning light', mood: 'morning' },
+  { key: 'help', label: 'Lend a hand', line: 'Walk up to a painting to see what its makers need', mood: 'golden' },
 ]
 const WALLS = 24
 const SEEN = 'rf:museum:seen'
@@ -24,7 +26,7 @@ export default function Museum({
 }: {
   curated: Project[]
   pool: Project[]
-  loadLive: (kind: 'trending' | 'fresh') => Promise<Project[]>
+  loadLive: (kind: 'trending' | 'fresh' | 'help') => Promise<Project[]>
   /** a project page is open on top */
   covered: boolean
   onOpen: (p: Project, tab?: 'about' | 'contribute' | 'comments') => void
@@ -189,7 +191,7 @@ export default function Museum({
       <div className="mz-stick" ref={stick} aria-hidden><i /></div>
 
       <div className={'mz-title' + (title && focus === null ? ' on' : '')} aria-hidden>
-        <small>The Meshfeed Museum</small>
+        <small>The HakoJam Museum</small>
         <strong>{exhibit.label}</strong>
         <span>{line}</span>
       </div>
@@ -229,7 +231,7 @@ export default function Museum({
 
       {project && rect && <LiveFrame key={project.id} p={project} rect={rect} big={big} setBig={setBig} />}
       {project && focus !== null && (
-        <Placard key={project.id + focus} p={project} n={focus + 1} of={art.length} exhibit={exhibit.label} onOpen={onOpen} onMove={move} />
+        <Placard key={project.id + focus} p={project} n={focus + 1} of={art.length} exhibit={exhibit.label} asks={kind === 'help'} onOpen={onOpen} onMove={move} />
       )}
     </div>
   )
@@ -276,9 +278,15 @@ function LiveFrame({ p, rect, big, setBig }: { p: Project; rect: Rect; big: bool
   )
 }
 
-function Placard({ p, n, of, exhibit, onOpen, onMove }: { p: Project; n: number; of: number; exhibit: string; onOpen: (p: Project, tab?: 'about' | 'contribute' | 'comments') => void; onMove: (d: number) => void }) {
+function Placard({ p, n, of, exhibit, asks, onOpen, onMove }: { p: Project; n: number; of: number; exhibit: string; /** show what the makers asked for */ asks: boolean; onOpen: (p: Project, tab?: 'about' | 'contribute' | 'comments') => void; onMove: (d: number) => void }) {
   const social = useSocial()
   const liked = !!social.likes[p.id], saved = !!social.saves[p.id], talk = social.comments[p.id]?.length ?? 0
+  const [needs, setNeeds] = useState<Issue[]>([])
+  useEffect(() => {
+    let stale = false
+    if (asks) catalogIssues(p.id).then((l) => !stale && setNeeds(l.filter(isFree).slice(0, 2))).catch(() => {})
+    return () => { stale = true }
+  }, [asks, p.id])
   return (
     <aside className="mz-card">
       <small>{exhibit}, no. {n} of {of}</small>
@@ -288,6 +296,13 @@ function Placard({ p, n, of, exhibit, onOpen, onMove }: { p: Project; n: number;
         {p.stars != null && <span><Star size={13} /> {compact(p.stars)}</span>}
       </a>
       <p>{p.pitch || p.description || 'No description yet.'}</p>
+      {needs.length > 0 && (
+        <ul className="mz-needs" aria-label="What they need">
+          {needs.map((i) => (
+            <li key={i.number}><a href={i.url} target="_blank" rel="noopener noreferrer">{i.title}</a><span>asked {timeAgo(i.createdAt)}</span></li>
+          ))}
+        </ul>
+      )}
       <div className="mz-acts">
         <button className={liked ? 'like' : ''} aria-pressed={liked} onClick={() => social.toggleLike(p.id)}><Heart filled={liked} /> {liked ? 'Liked' : 'Like'}</button>
         <button className={saved ? 'save' : ''} aria-pressed={saved} onClick={() => social.toggleSave(p)}><Bookmark filled={saved} /> {saved ? 'Saved' : 'Save'}</button>

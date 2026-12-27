@@ -4,7 +4,7 @@ import type { Issue, Project } from './types'
  * The collection: projects the robot (robot/) already found, photographed and tested.
  * It is plain files next to the site, so browsing never touches GitHub's rate limit.
  */
-const LIVE = 'https://meshqc.github.io/meshfeed/catalog/'
+const LIVE = 'https://meshqc.github.io/hakojam/catalog/'
 let base = `${import.meta.env.BASE_URL}catalog/`
 let byId = new Map<string, Project>()
 
@@ -35,21 +35,40 @@ export function picture(p: Project, kind: 'card' | 'page' | 'phone'): string | u
   return `${base}i/${p.id.replace('/', '__').toLowerCase()}-${kind}.webp?${p.pics.at}`
 }
 
+const DAY = 86_400_000
+
 let issues: Promise<Record<string, Issue[]>> | undefined
-export async function catalogIssues(id: string): Promise<Issue[]> {
-  issues ??= fetch(`${base}issues.json`).then((r) => {
-    if (!r.ok) throw new Error(`issues ${r.status}`)
-    return r.json()
-  })
-  try {
-    return (await issues)[id] ?? []
-  } catch (e) {
-    issues = undefined
-    throw e
-  }
+/** Open requests for help, by project. */
+export function allIssues(): Promise<Record<string, Issue[]>> {
+  issues ??= fetch(`${base}issues.json`)
+    .then((r) => {
+      if (!r.ok) throw new Error(`issues ${r.status}`)
+      return r.json()
+    })
+    .catch((e) => {
+      issues = undefined // so the next visit tries again
+      throw e
+    })
+  return issues
+}
+export const catalogIssues = async (id: string): Promise<Issue[]> => (await allIssues())[id] ?? []
+
+export type Task = { p: Project; issue: Issue }
+export const isFree = (i: Issue) => !i.taken && !i.prs
+export const isForBeginners = (i: Issue) => i.labels.some((l) => /good.?first|first.?timer|beginner|easy|starter/i.test(l))
+
+/** Tasks from the last year, newest first, without letting one busy project fill the page. */
+export function openTasks(all: Project[], byProject: Record<string, Issue[]>): Task[] {
+  const out: [number, Task][] = []
+  for (const p of all)
+    (byProject[p.id] ?? [])
+      .map((issue) => ({ issue, days: (Date.now() - Date.parse(issue.createdAt)) / DAY }))
+      .filter((t) => t.days < 365)
+      .sort((a, b) => a.days - b.days)
+      .forEach((t, nth) => out.push([t.days + nth * 15, { p, issue: t.issue }]))
+  return out.sort((a, b) => a[0] - b[0]).map(([, t]) => t)
 }
 
-const DAY = 86_400_000
 const age = (p: Project) => (p.createdAt ? (Date.now() - Date.parse(p.createdAt)) / DAY : Infinity)
 const byStars = (a: Project, b: Project) => (b.stars ?? 0) - (a.stars ?? 0)
 export const trending = (all: Project[]) => all.filter((p) => age(p) < 46 && (p.stars ?? 0) > 150).sort(byStars)

@@ -73,6 +73,9 @@
 .mz-acts button:hover { background: #f4eadb; }
 .mz-acts .like { color: #e0355a; }
 .mz-acts .save { color: #b57a0c; }
+.mz-needs { list-style: none; margin: 0 0 16px; padding: 12px 0 0; border-top: 1px solid rgba(61, 47, 77, 0.14); display: grid; gap: 10px; font-size: 14.5px; }
+.mz-needs a { display: block; color: var(--ink); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.mz-needs span { font-size: 13px; color: #75657e; }
 .mz-go { display: flex; flex-wrap: wrap; gap: 8px; }
 .mz-go .btn.primary { background: var(--ink); border-color: var(--ink); }
 .mz-step { display: flex; justify-content: space-between; margin: 18px -26px 0; padding: 10px 16px 0; border-top: 1px solid #eee1cf; }
