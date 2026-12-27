@@ -31,7 +31,8 @@ async function gh<T>(path: string): Promise<T> {
     headers: { Accept: 'application/vnd.github+json' },
   })
   if (res.status === 403 || res.status === 429) {
-    throw new RateLimitError('GitHub rate limit reached for now — showing cached and curated projects.')
+    const wait = Math.ceil((Number(res.headers.get('x-ratelimit-reset')) * 1000 - Date.now()) / 60_000)
+    throw new RateLimitError(`GitHub only allows so many lookups an hour. Try again in ${wait > 1 && wait <= 60 ? `${wait} minutes` : 'a minute'}.`)
   }
   if (!res.ok) throw new Error(`GitHub returned ${res.status}`)
   return res.json() as Promise<T>
@@ -53,6 +54,7 @@ export function fromApi(r: any): Project {
     id: r.full_name,
     owner: r.owner.login,
     name: r.name,
+    face: Number(/\/u\/(\d+)/.exec(r.owner.avatar_url ?? '')?.[1]) || undefined,
     description: r.description ?? '',
     homepage: normalizeHomepage(r.homepage),
     stars: r.stargazers_count,
@@ -65,27 +67,14 @@ export function fromApi(r: any): Project {
   }
 }
 
-export async function searchRepos(q: string, opts: { needsHomepage?: boolean; perPage?: number; page?: number } = {}) {
-  const key = `search:${q}:${opts.perPage ?? 60}:${opts.page ?? 1}`
-  let list = readCache<Project[]>(key, 30 * 60_000)
-  if (!list) {
-    const data = await gh<{ items: unknown[] }>(
-      `/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=${opts.perPage ?? 60}&page=${opts.page ?? 1}`,
-    )
-    list = data.items.map(fromApi)
-    writeCache(key, list)
-  }
-  return opts.needsHomepage ? list.filter((p) => p.homepage) : list
-}
-
-/** Look up many repos with few requests by OR-ing `repo:` qualifiers in a search. */
-export async function fetchRepos(ids: string[]): Promise<Project[]> {
-  const chunks: string[][] = []
-  for (let i = 0; i < ids.length; i += 10) chunks.push(ids.slice(i, i + 10))
-  const results = await Promise.all(
-    chunks.map((c) => searchRepos(c.map((id) => `repo:${id}`).join(' '), { perPage: 20 })),
-  )
-  return results.flat()
+export async function searchRepos(q: string): Promise<Project[]> {
+  const key = `search:${q}`
+  const hit = readCache<Project[]>(key, 30 * 60_000)
+  if (hit) return hit
+  const data = await gh<{ items: unknown[] }>(`/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=60`)
+  const list = data.items.map(fromApi)
+  writeCache(key, list)
+  return list
 }
 
 export async function getRepo(id: string): Promise<Project> {
@@ -205,7 +194,9 @@ export async function getCover(id: string): Promise<string | null> {
 /* ---------- image helpers (no API quota used) ---------- */
 
 export const ogImage = (id: string) => `https://opengraph.githubassets.com/1/${id}`
-export const avatar = (owner: string, size = 64) => `https://github.com/${owner}.png?size=${size}`
+/** Straight from the picture host when we know the owner's number; github.com/<owner>.png gets throttled. */
+export const avatar = (p: Pick<Project, 'owner' | 'face'>, size = 64) =>
+  p.face ? `https://avatars.githubusercontent.com/u/${p.face}?s=${size}&v=4` : `https://github.com/${p.owner}.png?size=${size}`
 /** Screenshot of the live website, so you can see the product without leaving the feed. */
 export const siteShot = (url: string) => `https://s.wordpress.com/mshots/v1/${encodeURIComponent(url)}?w=1200&h=800`
 
@@ -215,12 +206,12 @@ export function parseRepoRef(input: string): string | null {
   return m ? `${m[1]}/${m[2]}` : null
 }
 
-/* ---------- discovery: endless feed of real products ---------- */
+/* ---------- what belongs in the feed (used by the robot) ---------- */
 
 const NOT_A_PRODUCT = /awesome|interview|roadmap|cheat-?sheet|tutorial|course|\bbooks?\b|leetcode|algorithms|public-apis|system-design|resources|curated|learn|guide|docs$|examples?$|dotfiles|homework|papers/i
 
 /** Adult-image tools and pirated-software bait are common in "new and rising" searches. */
-const NOT_FOR_THE_WALL = /nsfw|uncensored|undress|nudif|deep-?fake|porn|hentai|\bcrack(ed)?\b|keygen|license-key|activator|\baimbot\b/i
+export const NOT_FOR_THE_WALL = /nsfw|uncensored|undress|nudif|deep-?fake|porn|hentai|\bcrack(ed)?\b|keygen|license-key|activator|\baimbot\b/i
 
 /** Repos that are a thing you can use/see (have a live site), not lists, courses or docs. */
 export function looksLikeProduct(p: Project): boolean {

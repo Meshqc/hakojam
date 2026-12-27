@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
+import { picture } from '../catalog'
 import { avatar, getCover, ogImage, peekCover } from '../github'
 import { useSocial } from '../social'
 import type { Project } from '../types'
 import { compact, hostOf } from '../util'
 import { Chat, Heart, Star } from './Icons'
 
-/** Cover = the project's own cover if posted with one, else first real screenshot in its README, else GitHub's card. */
+/** Cover = the project's own cover if posted with one, else the robot's picture, else the first real screenshot in its README, else GitHub's card. */
 function useCover(p: Project) {
   const ref = useRef<HTMLDivElement>(null)
-  const initial = p.cover ?? peekCover(p.id)
+  const initial = p.cover ?? picture(p, 'card') ?? peekCover(p.id)
   const [src, setSrc] = useState<string | null | undefined>(initial === null ? ogImage(p.id) : initial)
 
   useEffect(() => {
@@ -46,10 +47,11 @@ export function Card({ p, onOpen }: { p: Project; onOpen: (p: Project) => void }
               src={src}
               alt=""
               loading="lazy"
+              style={!p.cover && p.pics ? { aspectRatio: p.pics.ratio } : undefined}
               onError={fallback}
               onLoad={(e) => {
                 const { naturalWidth: w, naturalHeight: h } = e.currentTarget
-                if (w < 300 || h < 180 || w / h > 4) fallback() // too small, or a strip banner
+                if (!p.pics && (w < 300 || h < 180 || w / h > 4)) fallback() // too small, or a strip banner
               }}
             /> : <div className="skeleton" />}
         </div>
@@ -65,7 +67,7 @@ export function Card({ p, onOpen }: { p: Project; onOpen: (p: Project) => void }
         )}
         <div className="card-meta">
           <span className="owner">
-            <img src={avatar(p.owner, 40)} alt="" />
+            <img src={avatar(p, 40)} alt="" loading="lazy" />
             {p.owner}
           </span>
           <span className="card-stats">

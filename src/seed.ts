@@ -4,7 +4,7 @@ export const TAGS = ['AI', 'Design', 'Dev tools', 'Productivity', 'Self-hosted',
 
 type Seed = [id: string, homepage: string, pitch: string, tags: string[]]
 
-// Curated starter feed. Stars, descriptions and topics are filled in live from GitHub.
+// Curated starter feed. The robot fills in stars, descriptions, topics and pictures.
 const SEEDS: Seed[] = [
   ['excalidraw/excalidraw', 'https://excalidraw.com', 'A whiteboard that makes your diagrams look hand-drawn. Sketch, share a link, collaborate live.', ['Design', 'Productivity']],
   ['tldraw/tldraw', 'https://tldraw.dev', 'An infinite canvas you can drop into your own app — the engine behind lots of whiteboard products.', ['Design', 'Dev tools']],
@@ -32,13 +32,7 @@ const SEEDS: Seed[] = [
   ['lobehub/lobe-chat', 'https://lobehub.com', 'A polished AI chat app that works with many model providers and plugins.', ['AI']],
 ]
 
-/** Curated products whose sites refuse to load inside another page (checked by hand). */
-export const NO_EMBED = new Set([
-  'hoppscotch/hoppscotch', 'pocketbase/pocketbase', 'umami-software/umami', 'twentyhq/twenty', 'n8n-io/n8n',
-  'ollama/ollama', 'zed-industries/zed', 'AppFlowy-IO/AppFlowy', 'nocodb/nocodb', 'lobehub/lobe-chat',
-])
-
 export const SEED_PROJECTS: Project[] = SEEDS.map(([id, homepage, pitch, tags]) => {
   const [owner, name] = id.split('/')
-  return { id, owner, name, description: '', homepage, pitch, tags, topics: [] }
+  return { id, owner, name, description: '', homepage, pitch, tags, topics: [], pick: true }
 })

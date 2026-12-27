@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { picture } from '../catalog'
 import { getCover, ogImage } from '../github'
 import type { Project } from '../types'
 import { GLSL, U, paintMaterial } from './shading'
@@ -21,6 +22,8 @@ const siteShot = (url: string) => `https://s0.wp.com/mshots/v1/${encodeURICompon
 
 /** A real picture of the product: its own cover, else a screenshot of its site, else GitHub's card. */
 async function findPicture(p: Project, stale: () => boolean) {
+  const ours = !p.cover && picture(p, 'card')
+  if (ours) try { return await loadImage(ours) } catch { /* not there: look further */ }
   const src = p.cover ?? (await getCover(p.id).catch(() => null))
   if (src)
     try {

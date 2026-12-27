@@ -1,0 +1,76 @@
+name: Robot
+
+# Finds projects, photographs their products, and republishes the site. Costs nothing on a public repo.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to spend photographing
+        default: '50'
+
+permissions: {}
+
+concurrency:
+  group: robot
+
+jobs:
+  # Opens strangers' websites, so it can read this repo and nothing more.
+  photograph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Let Chrome use its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Fonts for Chinese, Japanese and Korean sites
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+      - name: Get the last collection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash robot/fetch-catalog.sh
+      - name: Collect and photograph
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ROBOT_MINUTES: ${{ inputs.minutes || '50' }}
+        run: node --disable-warning=ExperimentalWarning robot/run.mjs public/catalog
+      - run: tar -cf catalog.tar -C public/catalog catalog.json issues.json skipped.json i
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalog
+          path: catalog.tar
+          retention-days: 1
+          compression-level: 0
+
+  # Only moves the finished file; it never opens it.
+  publish:
+    needs: photograph
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalog
+      - name: Store it as a release file, keeping the one before as a spare
+        run: |
+          mv catalog.tar "catalog-$GITHUB_RUN_ID.tar"
+          gh release upload catalog "catalog-$GITHUB_RUN_ID.tar" --clobber
+          gh release view catalog --json assets --jq '.assets | (map(select(.state == "uploaded")) | sort_by(.createdAt) | reverse | .[2:]) + map(select(.state != "uploaded")) | .[].name' |
+            while read -r old; do gh release delete-asset catalog "$old" --yes; done
+      - name: Republish the site with it
+        run: gh workflow run deploy.yml --ref main

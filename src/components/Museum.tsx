@@ -3,7 +3,6 @@ import { avatar } from '../github'
 import { MuseumEngine } from '../museum/engine'
 import type { MoodName } from '../museum/moods'
 import '../museum/museum.css'
-import { NO_EMBED, SEED_PROJECTS } from '../seed'
 import { useSocial } from '../social'
 import type { Project } from '../types'
 import { compact, hostOf } from '../util'
@@ -17,8 +16,6 @@ const EXHIBITS: { key: Exhibit; label: string; line: string; mood: MoodName }[] 
   { key: 'fresh', label: 'Fresh this week', line: 'New work, still drying in the morning light', mood: 'morning' },
 ]
 const WALLS = 24
-/** Sites we've checked will happily run inside a frame. */
-const RUNS_LIVE = new Set(SEED_PROJECTS.map((p) => p.id).filter((id) => !NO_EMBED.has(id)))
 const SEEN = 'rf:museum:seen'
 type Rect = { x: number; y: number; w: number; h: number }
 
@@ -240,8 +237,9 @@ export default function Museum({
 
 /** The real product, running inside the painting's frame. */
 function LiveFrame({ p, rect, big, setBig }: { p: Project; rect: Rect; big: boolean; setBig: (b: boolean) => void }) {
-  const blocked = NO_EMBED.has(p.id)
-  const sure = RUNS_LIVE.has(p.id)
+  // the robot tried each site in a frame; for anything it hasn't met, let people find out
+  const blocked = p.pics?.embed === false
+  const sure = !!p.pics?.embed
   const [on, setOn] = useState(sure)
   const [loaded, setLoaded] = useState(false)
   if (!p.homepage) return null
@@ -286,7 +284,7 @@ function Placard({ p, n, of, exhibit, onOpen, onMove }: { p: Project; n: number;
       <small>{exhibit}, no. {n} of {of}</small>
       <h2>{p.name}</h2>
       <a className="mz-by" href={`https://github.com/${p.owner}`} target="_blank" rel="noopener noreferrer">
-        <img src={avatar(p.owner, 56)} alt="" /> {p.owner}
+        <img src={avatar(p, 56)} alt="" /> {p.owner}
         {p.stars != null && <span><Star size={13} /> {compact(p.stars)}</span>}
       </a>
       <p>{p.pitch || p.description || 'No description yet.'}</p>

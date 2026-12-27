@@ -1,13 +1,14 @@
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { useEffect, useMemo, useState } from 'react'
+import { catalogIssues, picture } from '../catalog'
 import { avatar, getReadme, goodFirstIssues, ogImage, readmeImages, resolveUrl, siteShot } from '../github'
 import { useSocial } from '../social'
 import type { Issue, Project } from '../types'
 import { compact, hostOf, langColor, timeAgo } from '../util'
 import { Bookmark, Chat, Chevron, Close, Copy, External, Fork, Heart, Image, Play, Share, Sparkle, Star } from './Icons'
 
-type Media = { kind: 'img' | 'shot' | 'og'; src: string; label: string }
+type Media = { kind: 'img' | 'tour' | 'shot' | 'og'; src: string; label: string }
 
 function renderReadme(md: string, id: string): string {
   const html = DOMPurify.sanitize(marked.parse(md, { async: false }) as string)
@@ -84,13 +85,17 @@ export function ProjectSheet({
   const media = useMemo<Media[]>(() => {
     const out: Media[] = []
     if (p.cover) out.push({ kind: 'img', src: p.cover, label: 'Cover' })
+    const site = hostOf(p.homepage), page = picture(p, 'page'), phone = picture(p, 'phone')
+    if (p.pics?.src || (p.pics && !page)) out.push({ kind: 'img', src: picture(p, 'card')!, label: 'From README' })
+    if (page) out.push({ kind: 'tour', src: page, label: `${site}, scroll to look around` })
+    if (phone) out.push({ kind: 'img', src: phone, label: 'On a phone' })
     if (readme) {
       for (const src of readmeImages(readme, p.id).slice(0, 10)) {
-        if (src !== p.cover) out.push({ kind: 'img', src, label: 'From README' })
+        if (src !== p.cover && src !== p.pics?.src) out.push({ kind: 'img', src, label: 'From README' })
       }
     }
-    if (p.homepage) out.push({ kind: 'shot', src: siteShot(p.homepage), label: `Live site · ${hostOf(p.homepage)}` })
-    out.push({ kind: 'og', src: ogImage(p.id), label: 'GitHub card' })
+    if (p.homepage && !page) out.push({ kind: 'shot', src: siteShot(p.homepage), label: `Live site · ${site}` })
+    if (!p.pics) out.push({ kind: 'og', src: ogImage(p.id), label: 'GitHub card' })
     return out
   }, [p, readme])
 
@@ -121,7 +126,7 @@ export function ProjectSheet({
               <button className={mode === 'gallery' ? 'on' : ''} onClick={() => setMode('gallery')}>
                 <Image size={15} /> Screens
               </button>
-              {p.homepage && (
+              {p.homepage && p.pics?.embed !== false && (
                 <button className={mode === 'live' ? 'on' : ''} onClick={() => setMode('live')}>
                   <Play size={13} /> Try it live
                 </button>
@@ -137,7 +142,7 @@ export function ProjectSheet({
           {mode === 'gallery' ? (
             <div className="gallery">
               <div className="gallery-stage">
-                {cur.kind === 'shot' ? <ShotImg key={cur.src} src={cur.src} alt={cur.label} /> : <img key={cur.src} src={cur.src} alt={cur.label} />}
+                {cur.kind === 'tour' ? <div className="tour" key={cur.src} tabIndex={0}><img src={cur.src} alt={cur.label} /></div> : cur.kind === 'shot' ? <ShotImg key={cur.src} src={cur.src} alt={cur.label} /> : <img key={cur.src} src={cur.src} alt={cur.label} />}
                 {at > 0 && (
                   <button className="nav prev" onClick={() => setIdx(at - 1)} aria-label="Previous">
                     <Chevron dir="left" />
@@ -162,7 +167,7 @@ export function ProjectSheet({
             <div className="live">
               <iframe src={p.homepage} title={`${p.name} live`} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" />
               <p className="muted small">
-                Some sites refuse to load inside other pages. If it's blank, <a href={p.homepage} target="_blank" rel="noopener noreferrer">open it in a new tab</a>.
+                {p.pics?.embed ? 'Running right here.' : 'Some sites refuse to load inside other pages.'} If it's blank, <a href={p.homepage} target="_blank" rel="noopener noreferrer">open it in a new tab</a>.
               </p>
             </div>
           )}
@@ -171,7 +176,7 @@ export function ProjectSheet({
         {/* ---------------- info: what it is / what it does ---------------- */}
         <section className="sheet-info">
           <a className="owner-row" href={`https://github.com/${p.owner}`} target="_blank" rel="noopener noreferrer">
-            <img src={avatar(p.owner, 64)} alt="" />
+            <img src={avatar(p, 64)} alt="" />
             <div>
               <strong>{p.owner}</strong>
               <span className="muted"> / {p.name}</span>
@@ -267,7 +272,7 @@ export function ProjectSheet({
 function Contribute({ p, copy, copied }: { p: Project; copy: (t: string, w: string) => void; copied: string | null }) {
   const [issues, setIssues] = useState<Issue[] | null | 'error'>(null)
   useEffect(() => {
-    goodFirstIssues(p.id).then(setIssues).catch(() => setIssues('error'))
+    ;(p.pics ? catalogIssues(p.id) : goodFirstIssues(p.id)).then(setIssues).catch(() => setIssues('error'))
   }, [p.id])
   const clone = `git clone https://github.com/${p.id}.git`
 
@@ -303,7 +308,7 @@ function Contribute({ p, copy, copied }: { p: Project; copy: (t: string, w: stri
 
       <h4>Good first issues</h4>
       {issues === null && <p className="muted">Looking for beginner-friendly issues…</p>}
-      {issues === 'error' && <p className="muted">Couldn't load issues right now (GitHub rate limit?). <a href={`https://github.com/${p.id}/issues`} target="_blank" rel="noopener noreferrer">Browse issues on GitHub</a>.</p>}
+      {issues === 'error' && <p className="muted">Couldn't load issues right now. <a href={`https://github.com/${p.id}/issues`} target="_blank" rel="noopener noreferrer">Browse issues on GitHub</a>.</p>}
       {Array.isArray(issues) && issues.length === 0 && (
         <p className="muted">
           No issues labelled “good first issue” or “help wanted” right now.{' '}
