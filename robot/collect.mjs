@@ -24,7 +24,7 @@ const STREAMS = [
   [`topic:music stars:>200`, 2],
   [`topic:visualization stars:>300`, 2],
   [`topic:3d stars:>200`, 2],
-  // small projects asking for help: they get their own share of the wall
+  // small projects asking for help: they get their own share of the wall (see `keep` in collect)
   [`good-first-issues:>2 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated'],
   [`help-wanted-issues:>1 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated'],
 ]
@@ -42,11 +42,14 @@ async function search(q, page, sort = 'stars') {
   throw new Error(`GitHub search kept failing: ${q}`)
 }
 
+const ASKS = /good.?first|help.?wanted|first.?timer|beginner|easy|starter/i
+
 /** Without a website it can still hang if its README has a picture; the photographer decides that. */
 const worthALook = (p) => looksLikeProduct(p.homepage ? p : { ...p, homepage: 'https://none.example' })
 
-/** `hung` are projects already on the wall: they are looked up again even if today's searches missed them. */
-export async function collect(limit, hung = []) {
+/** `hung` are projects already on the wall: they are looked up again even if today's searches missed them.
+ * `asking` are the ids of those with a recent open task. */
+export async function collect(limit, hung = [], asking = new Set()) {
   const streams = await Promise.all(
     STREAMS.map(async ([q, pages, sort], i) => {
       await sleep(i * 150)
@@ -59,6 +62,10 @@ export async function collect(limit, hung = []) {
       return out.map((r) => ({ ...fromApi(r), createdAt: r.created_at }))
     }),
   )
+  // "recently updated" changes by the hour, so small projects already hung go first in their share while they still ask for help
+  const keep = hung.filter((p) => asking.has(p.id) && p.stars < 1000 && p.pushedAt > ago(30))
+  const share = STREAMS.flatMap(([, , sort], i) => (sort === 'updated' ? [i] : []))
+  share.forEach((s, n) => { streams[s] = [...keep.filter((_, k) => k % share.length === n), ...streams[s]] })
   const seeds = new Map(SEED_PROJECTS.map((p) => [p.id.toLowerCase(), p]))
   const list = new Map(seeds)
   for (let i = 0; list.size < limit && streams.some((s) => i < s.length); i++)
@@ -84,7 +91,7 @@ async function refresh(list, seeds, found) {
     const query = `{${part.map((p, k) => `r${k}: repository(owner:${JSON.stringify(p.owner)}, name:${JSON.stringify(p.name)}){...R}`).join('\n')}}
       fragment R on Repository { nameWithOwner name owner{login avatarUrl} description homepageUrl isArchived stargazerCount forkCount createdAt pushedAt
         primaryLanguage{name} licenseInfo{spdxId} repositoryTopics(first:12){nodes{topic{name}}}
-        issues(first:6, states:OPEN, labels:["good first issue","help wanted"], orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title url createdAt comments{totalCount} labels(first:3){nodes{name}} assignees{totalCount} closedByPullRequestsReferences(first:1){totalCount}}} }`
+        issues(first:6, states:OPEN, labels:["good first issue","help wanted"], orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title url createdAt comments{totalCount} labels(first:20){nodes{name}} assignees{totalCount} closedByPullRequestsReferences(first:1){totalCount}}} }`
     let data, errors
     for (let tries = 0; tries < 3 && !data; tries++) {
       const r = await fetch('https://api.github.com/graphql', { method: 'POST', headers: HEADERS, body: JSON.stringify({ query }) }).catch(() => null)
@@ -109,8 +116,8 @@ async function refresh(list, seeds, found) {
       out.push(now)
       if (r.issues.nodes.length)
         issues[now.id] = r.issues.nodes.map((n) => ({
-          number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, comments: n.comments.totalCount, labels: n.labels.nodes.map((l) => l.name),
-          ...(n.assignees?.totalCount && { taken: true }), ...(n.closedByPullRequestsReferences?.totalCount && { prs: n.closedByPullRequestsReferences.totalCount }),
+          number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, comments: n.comments.totalCount, taken: n.assignees.totalCount > 0, prs: n.closedByPullRequestsReferences.totalCount,
+          labels: n.labels.nodes.map((l) => l.name).sort((a, b) => ASKS.test(b) - ASKS.test(a)).slice(0, 3), // the ones that ask for help first
         }))
     })
   }

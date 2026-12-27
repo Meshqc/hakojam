@@ -34,7 +34,7 @@ export type Project = {
 export type Comment = { id: string; author: string; text: string; at: string }
 
 export type Issue = {
-  /** Someone is assigned to it */
+  /** Someone is assigned to it (missing if the robot hasn't checked) */
   taken?: boolean
   /** Pull requests already open for it */
   prs?: number

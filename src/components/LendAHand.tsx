@@ -24,13 +24,15 @@ export function LendAHand({ catalog, onOpen }: { catalog: Project[]; onOpen: (p:
   }, [catalog])
 
   const list = Array.isArray(tasks) ? tasks : []
+  // an older collection doesn't say who is on what, so don't claim to know
+  const known = list.some(({ issue }) => issue.taken !== undefined || issue.prs !== undefined)
   const languages = useMemo(() => {
     const n = new Map<string, number>()
     for (const { p } of list) if (p.language) n.set(p.language, (n.get(p.language) ?? 0) + 1)
     return [...n].sort((a, b) => b[1] - a[1]).map(([l]) => l)
   }, [tasks])
   const fits = useMemo(
-    () => list.filter(({ p, issue }) => (!beginner || isForBeginners(issue)) && (!free || isFree(issue)) && (!tag || p.tags?.includes(tag)) && (!lang || p.language === lang)),
+    () => list.filter(({ p, issue }) => (!beginner || isForBeginners(issue)) && (!free || !known || isFree(issue)) && (!tag || p.tags?.includes(tag)) && (!lang || p.language === lang)),
     [tasks, beginner, free, tag, lang],
   )
   useEffect(() => setShown(PAGE), [fits])
@@ -50,7 +52,7 @@ export function LendAHand({ catalog, onOpen }: { catalog: Project[]; onOpen: (p:
   return (
     <section className="hand" aria-label="Open tasks">
       <div className="hand-filters">
-        <button className={'chip' + (free ? ' on' : '')} aria-pressed={free} onClick={() => setFree(!free)}>Nobody on it yet</button>
+        {known && <button className={'chip' + (free ? ' on' : '')} aria-pressed={free} onClick={() => setFree(!free)}>Nobody on it yet</button>}
         <button className={'chip' + (beginner ? ' on' : '')} aria-pressed={beginner} onClick={() => setBeginner(!beginner)}>Good for beginners</button>
         <select className={tag ? 'on' : ''} value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Topic">
           <option value="">Any topic</option>
