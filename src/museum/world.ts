@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { buildCottage, place } from './cottage'
 import { flowers } from './flowers'
 import { blossomSheet, fallenPetals, sakura } from './sakura'
-import { GLSL, INNER, MAP_HALF, OUTER, SOFT_EDGE, SUN, U, islandR, paintMaterial, pathD, terrainH } from './shading'
+import { COTTAGE, GLSL, INNER, MAP_HALF, OUTER, SOFT_EDGE, SUN, U, islandR, mainD, paintMaterial, pathD, sideD, terrainH } from './shading'
 
-export type Spot = { pos: THREE.Vector3; normal: THREE.Vector3; yaw: number; outer: boolean }
+export type Spot = { pos: THREE.Vector3; normal: THREE.Vector3; yaw: number; outer: boolean; /** how far back you stand to look at it */ stand: number }
 export type Circle = { x: number; z: number; r: number }
 export const PAINT_W = 4.6
 export const PAINT_H = PAINT_W / 1.6
@@ -12,7 +13,7 @@ export const BAYS = 18
 const BEAM_Y = 6.1
 
 /* ---------- small helpers ---------- */
-function rng(seed: number) {
+export function rng(seed: number) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
@@ -44,7 +45,7 @@ export function buildSpots(): Spot[] {
     const x = Math.sin(a) * r, z = Math.cos(a) * r
     const s = outer ? -1 : 1
     const normal = V(Math.sin(a) * s, 0, Math.cos(a) * s)
-    spots.push({ pos: V(x, terrainH(x, z) + (outer ? 2.95 : 2.92), z), normal, yaw: Math.atan2(normal.x, normal.z), outer })
+    spots.push({ pos: V(x, terrainH(x, z) + (outer ? 3.2 : 3.28), z), normal, yaw: Math.atan2(normal.x, normal.z), outer, stand: 2.4 })
   }
   // walk order: in through the gate, then around; an inner painting after every few outer ones
   let inner = 0
@@ -107,7 +108,7 @@ function bakeShade(trees: Shadow[], spots: Spot[]) {
 }
 
 /* ---------- sky, sea of clouds ---------- */
-function sky() {
+export function sky() {
   const m = new THREE.Mesh(
     new THREE.SphereGeometry(900, 48, 32),
     new THREE.ShaderMaterial({
@@ -231,12 +232,7 @@ function ground() {
         vec3 gc=grassCol(p)*.93;
         vec3 base=gc;
         if(e<.12){
-          // worn stone path: big soft slabs with grassy seams
-          vec2 q=p*.62; vec2 id=floor(q); float best=9.,second=9.; float hid=0.;
-          for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 c=id+vec2(x,y); vec2 o=c+.5+(vec2(hash(c),hash(c+5.))-.5)*.62;
-            float d=length(q-o); if(d<best){second=best;best=d;hid=hash(c+2.);}else if(d<second)second=d; }
-          float seam=smoothstep(.03,.13,second-best);
-          vec3 pc=uPath*(.93+.12*hid); pc=mix(mix(uPath*.8,gc,.35),pc,seam);
+          vec3 pc=slabs(p,gc);
           // petals blown onto the stones
           vec2 g=p*3.1; vec2 gi=floor(g); float h=hash(gi+31.); vec2 o=fract(g)-.5-(vec2(hash(gi+7.),hash(gi+13.))-.5)*.6;
           float a=h*40.; o=mat2(cos(a),-sin(a),sin(a),cos(a))*o;
@@ -385,7 +381,7 @@ function grass(density: number) {
 
 /* ---------- foliage: soft leaf cards shaded like round volumes ---------- */
 export type Puff = { c: THREE.Vector3; r: number; n: number; size: number; tint: number; squash?: number }
-function foliage(puffs: Puff[], mat: THREE.Material, crown?: THREE.Vector3) {
+export function foliage(puffs: Puff[], mat: THREE.Material, crown?: THREE.Vector3) {
   const r = rng(21)
   const total = puffs.reduce((s, p) => s + p.n, 0)
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), dat = new Float32Array(total * 4)
@@ -416,7 +412,7 @@ function foliage(puffs: Puff[], mat: THREE.Material, crown?: THREE.Vector3) {
 }
 
 /** Leaves are drawn by formula; `blossom` paints each card with a cluster of cherry flowers instead. */
-const leafMaterial = (blossom?: THREE.Texture) =>
+export const leafMaterial = (blossom?: THREE.Texture) =>
   new THREE.ShaderMaterial({
       uniforms: { ...U, uCard: { value: blossom ?? null } }, side: THREE.DoubleSide, ...(blossom ? SOFT_EDGE : {}),
       vertexShader: `uniform float uTime; attribute vec3 aPos,aNor; attribute vec4 aDat; varying vec2 vP; varying vec3 vW,vN; varying vec4 vD; varying vec3 vVx,vVy;
@@ -528,7 +524,7 @@ function gateGeo() {
 }
 
 /** Stone lantern posts along the way in; their glass glows at night. */
-function lanterns() {
+export function lanterns() {
   const at: [number, number][] = []
   for (let z = 27.5; z <= 45; z += 5.8) at.push([-2.9, z + 5], [2.9, z + 5])
   const post: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = []
@@ -610,16 +606,19 @@ export function buildWorld(scene: THREE.Scene, spots: Spot[], quality: number) {
   /* a grove around the rim */
   for (let i = 0, guard = 0; i < 34 && guard < 900; guard++) {
     const a = r() * 6.283, d = 37.5 + r() * 18, x = Math.sin(a) * d, z = Math.cos(a) * d
-    if (pathD(x, z) < 3.4 || (z > 30 && Math.abs(x) < 9) || d > islandR(a) - 4 || circles.some((c) => Math.hypot(c.x - x, c.z - z) < 5.6)) continue
+    if (mainD(x, z) < 3.4 || (z > 30 && Math.abs(x) < 9) || d > islandR(a) - 4 || circles.some((c) => Math.hypot(c.x - x, c.z - z) < 5.6)) continue
     const s = 0.8 + r() * 0.65, y = terrainH(x, z), tint = r() < 0.62 ? 1 : r() < 0.6 ? 0 : 2
     const lean = V((r() - 0.5) * 0.9, 0, (r() - 0.5) * 0.9)
-    wood.push(limb([V(x, y - 0.4, z), V(x + lean.x * 0.4, y + 1.5 * s, z + lean.z * 0.4), V(x + lean.x, y + 3.3 * s, z + lean.z)], 0.3 * s, 0.13 * s, '#8a6f68', 8, 8))
+    // the cottage stands where a few of these would have been
+    const clear = sideD(x, z) > 2.6
+    if (clear) wood.push(limb([V(x, y - 0.4, z), V(x + lean.x * 0.4, y + 1.5 * s, z + lean.z * 0.4), V(x + lean.x, y + 3.3 * s, z + lean.z)], 0.3 * s, 0.13 * s, '#8a6f68', 8, 8))
     for (let k = 0; k < 4; k++) {
       const q = k * 1.9 + r()
-      puffs.push({ c: V(x + lean.x + (k ? Math.sin(q) * 1.15 * s : 0), y + (k ? 3.5 + r() * 0.7 : 4.7) * s, z + lean.z + (k ? Math.cos(q) * 1.15 * s : 0)), r: (k ? 1.25 : 1.45) * s, n: 62, size: 0.46 * s, tint, squash: 0.85 })
+      const puff: Puff = { c: V(x + lean.x + (k ? Math.sin(q) * 1.15 * s : 0), y + (k ? 3.5 + r() * 0.7 : 4.7) * s, z + lean.z + (k ? Math.cos(q) * 1.15 * s : 0)), r: (k ? 1.25 : 1.45) * s, n: 62, size: 0.46 * s, tint, squash: 0.85 }
+      if (clear) puffs.push(puff)
     }
-    circles.push({ x, z, r: 0.55 })
-    shadeTrees.push({ x, z, r: 2.1 * s, h: 3.8 * s })
+    circles.push({ x, z, r: clear ? 0.55 : -1 })
+    if (clear) shadeTrees.push({ x, z, r: 2.1 * s, h: 3.8 * s })
     i++
   }
   /* bushes tucked behind the colonnade */
@@ -627,7 +626,8 @@ export function buildWorld(scene: THREE.Scene, spots: Spot[], quality: number) {
     const a = r() * 6.283, d = i < 30 ? 33.2 + r() * 3.4 : 5 + r() * 5, x = Math.sin(a) * d, z = Math.cos(a) * d
     if (Math.abs(x) < 6 && z > 0) continue
     const s = 0.55 + r() * 0.6
-    puffs.push({ c: V(x, terrainH(x, z) + 0.28 * s, z), r: 0.95 * s, n: 40, size: 0.34, tint: r() < 0.7 ? 1 : 2, squash: 0.75 })
+    const bush: Puff = { c: V(x, terrainH(x, z) + 0.28 * s, z), r: 0.95 * s, n: 40, size: 0.34, tint: r() < 0.7 ? 1 : 2, squash: 0.75 }
+    if (sideD(x, z) > 1) puffs.push(bush)
   }
 
   /* colonnade with wisteria trailing off the beam */
@@ -666,6 +666,12 @@ export function buildWorld(scene: THREE.Scene, spots: Spot[], quality: number) {
   scene.add(trunk)
   const trunkProxy = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.8, 5, 10).translate(0, y0 + 2.5, 0))
   solids.push(trunkProxy)
+
+  /* the woodworker's cottage */
+  puffs.push(...buildCottage(scene))
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(8.6, 5.4, 8.2).translate(0, 2.7, 0).applyMatrix4(place))
+  solids.push(walls)
+  shadeTrees.push({ x: COTTAGE.x, z: COTTAGE.z, r: 4.6, h: 3.4, thick: 6 })
 
   /* rock beneath, and other islands out in the clouds */
   const rock = [cliff(islandR, 34, 2, (a) => terrainH(Math.sin(a) * islandR(a), Math.cos(a) * islandR(a)) - 0.85)]

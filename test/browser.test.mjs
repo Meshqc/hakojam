@@ -10,7 +10,7 @@ const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 const projects = Array.from({ length: COUNT }, (_, i) => ({
   id: `maker${i}/thing${i}`, owner: `maker${i}`, name: `thing${i}`, description: i === 7 ? 'A kite simulator' : `Thing number ${i}`, homepage: `https://thing${i}.example`,
   topics: [], tags: ['AI'], stars: 1000 - i, face: i + 1, pick: i < 24, createdAt: new Date(Date.now() - (i < 30 ? 5 : 200) * 864e5).toISOString(),
-  pics: { ratio: 1.6, page: true, phone: true, embed: i % 2 === 0, at: '2026-01-01' },
+  pics: { ratio: 1.6, page: true, phone: true, embed: i % 2 === 0, at: '2026-01-01', ...(i < 30 && { src: 'https://pictures.example/readme.png' }) }, // a README picture makes the first 30 good
 }))
 const task = (i, title, more = {}) => ({ number: 1, title, url: `https://github.com/maker${i}/thing${i}/issues/1`, createdAt: new Date(Date.now() - 864e5).toISOString(), comments: 0, labels: ['good first issue'], ...more })
 const issues = { 'maker0/thing0': [task(0, 'Tie a better knot')], 'maker2/thing2': [task(2, 'Paint the tail', { labels: ['help wanted'] })], 'maker3/thing3': [task(3, 'Someone has this', { prs: 2 })] }
@@ -24,7 +24,7 @@ before(async () => {
 after(async () => { await browser?.close(); await server?.close() })
 
 /** Opens the site; `api` answers GitHub's API, `broken` takes the collection away. */
-async function open(t, { width = 1280, hash = '', api, broken, social, asks = issues } = {}) {
+async function open(t, { width = 1280, hash = '', api, broken, social, asks = issues, goals } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 } })
   t.after(() => ctx.close())
   const lookups = [], errors = []
@@ -34,7 +34,7 @@ async function open(t, { width = 1280, hash = '', api, broken, social, asks = is
     if (u.host !== 'localhost:4199') return r.request().resourceType() === 'image' ? r.fulfill({ contentType: 'image/png', body: PICTURE }) : r.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' })
     if (!u.pathname.startsWith('/catalog/')) return r.continue()
     if (broken) return r.fulfill({ status: 404, body: '' })
-    if (u.pathname.endsWith('catalog.json')) return r.fulfill({ json: { projects } })
+    if (u.pathname.endsWith('catalog.json')) return r.fulfill({ json: { projects: goals ? projects.map((p, i) => ({ ...p, topics: [['game'], ['crm'], ['note-taking'], ['music-player']][i % 4] })).map((p, i) => (i < 30 ? p : { ...p, topics: [] })) : projects } })
     if (u.pathname.endsWith('issues.json')) return r.fulfill({ json: asks })
     return r.fulfill({ contentType: 'image/png', body: PICTURE })
   })
@@ -55,11 +55,63 @@ for (const width of [375, 1440])
     assert.equal(await page.locator('.card').count(), COUNT)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing sticks out sideways')
     await page.evaluate(() => scrollTo(0, 0))
-    await page.getByRole('button', { name: 'Trending' }).click()
+    await page.getByRole('button', { name: 'Hidden gems' }).click()
     await page.getByText('That’s all 30').waitFor()
     assert.deepEqual(lookups, [])
     assert.deepEqual(errors, [])
   })
+
+test('categories, ideas, order and Surprise me change the wall, and home puts it back', async (t) => {
+  const { page, lookups, errors } = await open(t, { goals: true })
+  const names = () => page.locator('.card-name').allTextContents()
+  await page.locator('.card').first().waitFor()
+  await page.getByRole('button', { name: 'Games', exact: true }).click()
+  await page.getByText('That’s all 8').waitFor()
+  await page.getByRole('button', { name: 'All topics' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Notes & journals 7' }).click()
+  await page.getByText('That’s all 7').waitFor()
+  assert.equal(await page.getByRole('group', { name: 'Topics in Notes & planning' }).getByRole('button', { pressed: true }).textContent(), 'Notes & journals7')
+  await page.getByRole('button', { name: 'Everything' }).click()
+  await page.getByRole('button', { name: 'Most starred' }).click()
+  assert.deepEqual((await names()).slice(0, 3), ['thing0', 'thing1', 'thing2'])
+  await page.getByRole('button', { name: 'Surprise me' }).click()
+  await page.getByText('12 projects from all over').waitFor()
+  const first = await names()
+  assert.equal(first.length, 12)
+  await page.getByRole('button', { name: 'Another 12' }).click()
+  await page.waitForFunction((was) => document.querySelector('.card-name')?.textContent !== was, first[0])
+  assert.deepEqual((await names()).filter((n) => first.includes(n)), [], 'nothing comes back straight away')
+  await page.getByRole('button', { name: 'HakoJam home' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.card').length > 12)
+  await page.getByRole('button', { name: 'Ideas', exact: true }).click()
+  await page.getByRole('button', { name: /^Fill the room with music/ }).click()
+  await page.getByText('That’s all 7').waitFor()
+  await page.getByLabel('What do you have in mind?').fill('keep a journal')
+  await page.keyboard.press('Enter')
+  await page.getByText('7 projects that might help').waitFor()
+  await page.getByLabel('What do you have in mind?').fill('beekeeping')
+  await page.keyboard.press('Enter')
+  await page.getByText('Nothing close to that yet').waitFor()
+  await page.getByRole('button', { name: 'All ideas' }).click()
+  await page.getByText('Get sorted').waitFor()
+  assert.deepEqual([...lookups, ...errors], [])
+})
+
+test('the theme sticks, and a card opens from the keyboard and gives focus back', async (t) => {
+  const { page, errors } = await open(t)
+  await page.locator('.card').first().waitFor()
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click()
+  await page.reload()
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark')
+  const link = page.locator('.card-link').first()
+  await link.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
+  assert.equal(await link.evaluate((el) => el === document.activeElement), true)
+  assert.deepEqual(errors, [])
+})
 
 test('a project page shows its pictures, issues, and a live frame only where it works', async (t) => {
   const { page, lookups, errors } = await open(t, { hash: '#/p/maker0/thing0' })
@@ -125,9 +177,35 @@ test('if the collection is missing, the favourites and a message appear', async 
   assert.deepEqual(errors, [])
 })
 
-test('the museum opens and hangs the picks', async (t) => {
+test('the museum opens, and Lend a hand is a workshop of open requests', async (t) => {
   const { page, lookups, errors } = await open(t, { hash: '#/museum' })
   await page.getByText('0 of 24 seen').waitFor({ timeout: 45_000 })
+  await page.getByRole('navigation', { name: 'Exhibitions' }).getByRole('button', { name: 'Lend a hand' }).click()
+  await page.getByText('0 of 2 seen').waitFor()
+  // the two places are joined: back out of the door into the garden, then into the cottage again
+  const here = page.locator('.mz-tabs .on')
+  for (const place of ['Explore', 'Lend a hand']) {
+    await page.locator('.mz-canvas').focus()
+    await page.keyboard.down('KeyS')
+    await here.filter({ hasText: place }).waitFor()
+    await page.keyboard.up('KeyS')
+    await page.getByText(place === 'Explore' ? / of 24 seen/ : '0 of 2 seen').waitFor()
+  }
+  // walk in from the door until something is within reach, then look at it
+  await page.locator('.mz-canvas').focus()
+  await page.keyboard.down('KeyW')
+  await page.locator('.mz-near').waitFor()
+  await page.keyboard.up('KeyW')
+  await page.locator('.mz-near').click()
+  const card = page.locator('.mz-job')
+  await card.getByRole('heading', { name: 'Tie a better knot' }).waitFor()
+  assert.equal(await card.getByRole('link', { name: 'Read the request' }).getAttribute('href'), 'https://github.com/maker0/thing0/issues/1')
+  await card.getByRole('button', { name: 'Next' }).click()
+  await card.getByText('Regular job, no. 2 of 2').waitFor()
+  await page.getByRole('button', { name: 'Step back' }).click()
+  // and back out to the same garden
+  await page.getByRole('navigation', { name: 'Exhibitions' }).getByRole('button', { name: 'Explore' }).click()
+  await page.getByText(/ of 24 seen/).waitFor()
   assert.deepEqual(lookups, [])
   assert.deepEqual(errors, [])
 })

@@ -23,17 +23,19 @@ npm run dev        # http://localhost:5199
 
 | | |
 |---|---|
-| **Homepage** | The museum's front garden: each tab is a different time of day (`src/assets/garden`, rendered from the 3D scene), and projects hang below as framed pictures. |
+| **Homepage** | The museum's front garden: each tab is a different time of day (`src/assets/garden`, rendered from the 3D scene), and projects hang below. See `DESIGN.md` for colors, type and components. |
 | **Robot** | Every 6 hours it finds projects on GitHub, opens each product in a real browser, photographs it (desktop, whole page, phone), and tests whether it runs inside HakoJam. Visitors get finished files, so browsing never hits GitHub's rate limit. |
 | **Feed** | Masonry, image-first cards. Each picture is the best screenshot in the README, or the robot's photo of the product. Projects with nothing to show are left out. |
-| **For you** | Hand-picked starter projects with human one-liners (`src/seed.ts`), then the whole collection: popular, rising, new, and topics like self-hosted, AI, games, macOS. Lists, courses and docs are skipped. Category chips filter everything. |
-| **Museum** | A 3D sky garden you walk through as a little cloaked painter. 24 projects hang as paintings around a great cherry tree, in a meadow of twelve kinds of flower; step up to one (E, click or tap) and the **real product runs inside the frame**. Five collections, at different times of day: Curator’s picks, For you, Trending, Fresh this week, and Lend a hand, where each label says what the makers need. WASD/arrows, Shift to run, Space to jump, drag to look; on phones, drag left to walk and right to look. Sites that refuse embedding show their picture and a link. Code in `src/museum/`, plain three.js, loaded only when opened. |
-| **Trending / Fresh this week** | From the collection: projects under 45 days old by stars, and projects under 10 days old. |
+| **Explore** | Browse by category (Design & video, Music & audio, Games…), each with specific topics such as "Photo editing" or "Classic consoles", or see them all on one page with **All topics**. Order the wall **Mixed** (kinds of projects and famous/unknown ones take turns), **Most starred** of all time, or **Hidden gems** (200 to 3,000 stars, high quality score), or press **Surprise me** for 12 projects from all over, with no repeats until you've seen them all. |
+| **Ideas** | For people who have an idea rather than a category. Type it in your own words ("plan a trip") and simple word matching, no AI, finds topics and projects that might help, or start from one of 20 ideas such as "Replace an app I pay for". They fill themselves by rule. |
+| **How projects are picked** | Nobody handpicks. The robot searches every topic at three levels of fame; rules in `src/topics.ts` and `src/goals.ts` sort, score and filter what it finds. Something odd on the wall? Add it to `HIDDEN` in `src/goals.ts`. The 24 projects in `src/seed.ts` are only for when the collection can't load. |
+| **Museum** | A 3D sky garden you walk through as a little cloaked painter. 24 projects hang as paintings around a great cherry tree, in a meadow of twelve kinds of flower; step up to one (E, click or tap) and the **real product runs inside the frame**. Two places: **Explore**, the garden, with a bit of every idea in carved gold and green frames, and **Lend a hand**, a woodworker's shop full of things to mend. The two are joined: a side path leads to the shop's cottage, and you walk through its door either way. Each piece in the shop is one open request: a wooden bird is a good first fix, a cart a regular job, and an ivy-covered boat has waited over 60 days. WASD/arrows, Shift to run, Space to jump, drag to look; on phones, drag left to walk and right to look. Sites that refuse embedding show their picture and a link. Code in `src/museum/`, plain three.js, loaded only when opened. |
+| **Light and dark** | White or black pages, following your device until you use the switch. The museum keeps its own light. |
 | **Search** | Searches the collection instantly. One button widens it to all of GitHub. |
 | **Lend a hand** | Open requests for help from across the collection, each next to a picture of the product. Filter by beginner-friendly, topic and language; tasks somebody is already on are hidden first. The robot saves room for small projects that ask for help. |
 | **Project page** | Left: what it looks like (README screenshots, the whole live page to scroll, how it looks on a phone, and **Try it live** where the site allows it). Right: what it is (pitch, stats, topics), Like / Save / Share, then tabs: **About** (README), **Contribute** (fork, browser editor, Codespace, clone command, "good first issue" / "help wanted" list), **Comments**. |
 | **Share a project** | Paste a repo link → it pulls description, homepage, README images, stats → you pick a cover, write the one-liner, tag it, post. |
-| **Deep links** | `#/p/owner/name` opens a project directly, `#/museum` opens the museum, `#/help` opens Lend a hand. |
+| **Deep links** | `#/p/owner/name` opens a project directly, `#/museum` opens the museum, `#/help` opens Lend a hand, `#/ideas` opens Ideas. |
 
 ### Prototype limits (on purpose)
 - **No backend yet.** Likes, saves, comments and posts live in the browser's localStorage, so they're just yours.
@@ -57,22 +59,26 @@ schedule; turn it back on under Actions → Robot.
 ```
 src/
   github.ts        GitHub API + README parsing (cover picking, image filtering, URL resolving), caching
-  seed.ts          curated starter projects + category tags
+  topics.ts        the map: categories, their topics and the rules that sort projects (the robot uses it too)
+  goals.ts         broad goals for mixing, quality score and the hide list (the robot uses it too)
+  explore.ts       order, Surprise me, ideas and matching an idea in your own words
+  seed.ts          the museum's 24 picks, and Lend a hand's topics
   social.tsx       likes / saves / comments / posts (localStorage — swap for a real API later)
-  App.tsx          tabs, chips, search, column feed + endless scroll, deep links
-  catalog.ts       the robot's collection: loading, pictures, trending, search
+  App.tsx          tabs, categories, search, endless scroll, deep links
+  theme.ts         light and dark
+  catalog.ts       the robot's collection: loading, pictures, open tasks, search
   components/
-    Card.tsx         feed card (lazy README cover lookup)
+    Card.tsx         feed card (picture in Cover.tsx, columns in Masonry.tsx)
     ProjectSheet.tsx project page: media / live preview / about / contribute / comments
     LendAHand.tsx    open requests for help, with filters
     Composer.tsx     "Share a project" flow
     Museum.tsx       the museum's screen: collections, wall label, live site in the frame
-  museum/          the 3D garden: engine (walking, camera), world, sakura (the cherry tree), flowers, avatar, paintings, moods (time of day)
+  museum/          the 3D places: engine (walking, camera), room (what a place must offer), world (the garden), cottage (the shop from outside, its path and signs), workshop (Lend a hand), sakura (the cherry tree), flowers, avatar, paintings, frame (the carving), moods (time of day)
 ```
 
 ```
 robot/
-  collect.mjs      GitHub searches, fresh numbers, beginner issues
+  collect.mjs      GitHub searches for every topic and level of fame, fresh numbers, beginner issues
   photograph.mjs   pictures of each product, and the runs-in-a-frame test
   run.mjs          ties it together: new projects first, then the oldest pictures
 ```

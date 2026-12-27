@@ -1,10 +1,15 @@
 import * as THREE from 'three'
+import type { Job } from '../catalog'
 import type { Project } from '../types'
 import { Avatar } from './avatar'
+import { atDoor, holdOff } from './cottage'
+import { FRAME } from './frame'
 import { MOODS, type MoodName } from './moods'
 import { buildPaintings } from './paintings'
-import { GATE_Z, SUN, U, applyMood, islandR, terrainH } from './shading'
-import { PAINT_H, PAINT_W, buildSpots, buildWorld } from './world'
+import type { Room } from './room'
+import { COTTAGE, GATE_Z, SUN, U, applyMood, islandR, terrainH } from './shading'
+import { PAINT_H, PAINT_W, type Spot, buildSpots, buildWorld } from './world'
+import { type Workshop, buildWorkshop } from './workshop'
 
 export type Insets = { left: number; right: number; top: number; bottom: number }
 type Hooks = {
@@ -12,6 +17,8 @@ type Hooks = {
   onNear: (i: number | null) => void
   /** clicked / pressed E on a painting */
   onPick: (i: number) => void
+  /** walked through the door to the other place */
+  onDoor: () => void
   /** first time the visitor moves */
   onMoved: () => void
   /** where the painting's picture sits on screen while inspecting (null while the camera travels) */
@@ -25,13 +32,12 @@ const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export class MuseumEngine {
   private renderer: THREE.WebGLRenderer
-  private scene = new THREE.Scene()
   private cam = new THREE.PerspectiveCamera(50, 1, 0.1, 1200)
-  private spots = buildSpots()
   private world: ReturnType<typeof buildWorld>
   private art: ReturnType<typeof buildPaintings>
-  private avatar: Avatar
-  private proxies: THREE.Mesh[]
+  private garden: Room
+  private shop: Workshop | null = null // built the first time somebody walks in
+  private room: Room
 
   private pos = new THREE.Vector3(0, 0, GATE_Z + 1)
   private vel = new THREE.Vector3()
@@ -47,6 +53,7 @@ export class MuseumEngine {
   private stick = { x: 0, y: 0, id: -1, ox: 0, oy: 0 }
   private drag = { id: -1, x: 0, y: 0, moved: 0 }
   private near: number | null = null
+  private door = false // on the threshold
   private moved = false
 
   private focus: number | null = null
@@ -79,16 +86,10 @@ export class MuseumEngine {
     applyMood(MOODS[mood], 1)
     U.uLush.value = 1
     this.mood = mood
-    this.world = buildWorld(this.scene, this.spots, coarse ? 0.42 : 1)
-    this.art = buildPaintings(this.scene, this.spots)
-    this.avatar = new Avatar(this.scene)
-    const box = new THREE.BoxGeometry(PAINT_W + 0.7, PAINT_H + 0.7, 0.3)
-    this.proxies = this.spots.map((s) => {
-      const m = new THREE.Mesh(box)
-      m.position.copy(s.pos); m.rotation.y = s.yaw; m.updateMatrixWorld()
-      return m
-    })
-    this.world.solids.forEach((s) => s.updateMatrixWorld())
+    const scene = new THREE.Scene(), spots = buildSpots()
+    this.world = buildWorld(scene, spots, coarse ? 0.42 : 1)
+    this.art = buildPaintings(scene, spots)
+    this.garden = this.room = this.layGarden(scene, spots)
 
     this.pos.y = terrainH(this.pos.x, this.pos.z)
     this.place()
@@ -106,9 +107,91 @@ export class MuseumEngine {
     if (import.meta.env.DEV) console.info(`museum built in ${Math.round(performance.now() - t0)}ms`)
   }
 
+  private get spots() { return this.room.spots }
+  private get avatar() { return this.room.avatar }
+  private get scene() { return this.room.scene }
+
+  /** The garden round the cherry tree, where the paintings hang. */
+  private layGarden(scene: THREE.Scene, spots: Spot[]): Room {
+    const box = new THREE.BoxGeometry(PAINT_W + 2 * FRAME, PAINT_H + 2 * FRAME, 0.3), { paintings } = this.art
+    const proxies = spots.map((s) => {
+      const m = new THREE.Mesh(box)
+      m.position.copy(s.pos); m.rotation.y = s.yaw; m.updateMatrixWorld()
+      return m
+    })
+    this.world.solids.forEach((s) => s.updateMatrixWorld())
+    return {
+      scene, spots, proxies, solids: this.world.solids, avatar: new Avatar(scene), start: { x: 0, z: GATE_Z + 1 }, tilt: 0,
+      arrive: { x: COTTAGE.x + Math.sin(COTTAGE.yaw) * 8.2, z: COTTAGE.z + Math.cos(COTTAGE.yaw) * 8.2, yaw: COTTAGE.yaw + Math.PI },
+      leaving: atDoor,
+      has: (i) => !!paintings[i].project,
+      size: () => ({ w: PAINT_W, h: PAINT_H }),
+      ground: terrainH,
+      hold: (pos, push) => {
+        for (const o of this.world.circles) push(o.x, o.z, o.r + 0.32)
+        spots.forEach((q, i) => {
+          if (!paintings[i].project) return
+          if (!q.outer) push(q.pos.x, q.pos.z, 2.0)
+          const rx = q.normal.z, rz = -q.normal.x, half = PAINT_W / 2 + FRAME
+          const t = THREE.MathUtils.clamp((pos.x - q.pos.x) * rx + (pos.z - q.pos.z) * rz, -half, half)
+          push(q.pos.x + rx * t, q.pos.z + rz * t, 0.5)
+        })
+        holdOff(pos)
+        const r = Math.hypot(pos.x, pos.z), max = islandR(Math.atan2(pos.x, pos.z)) - 2.6
+        if (r > max) { pos.x *= max / r; pos.z *= max / r }
+      },
+      tick: (dt, time, near, focus, cam) => {
+        paintings.forEach((p, i) => {
+          if (!p.project) return
+          const u = p.picture.material.uniforms, on = focus === i || (focus === null && near === i) ? 1 : 0, free = focus === i ? 0 : 1
+          p.near += (on - p.near) * (1 - Math.exp(-dt * 5))
+          u.uNear.value = p.near
+          if (u.uShow.value > 0 && u.uShow.value < 1) u.uShow.value = Math.min(1, u.uShow.value + dt * 0.62)
+          p.group.position.y = p.spot.pos.y + Math.sin(time * 0.8 + i * 1.7) * 0.055 * free
+          p.group.position.x = p.spot.pos.x + p.spot.normal.x * p.near * 0.1 * free
+          p.group.position.z = p.spot.pos.z + p.spot.normal.z * p.near * 0.1 * free
+        })
+        this.world.clouds.rotation.y = time * 0.0022
+        this.world.grass.update(cam.position)
+      },
+    }
+  }
+
   /* ---------- public ---------- */
   setMood(m: MoodName) { this.mood = m; this.moodT = 2.5 }
   hang(p: Project[]) { this.art.hang(p) }
+  /** Put these requests out in the workshop. */
+  stock(jobs: Job[]) {
+    this.shop ??= buildWorkshop()
+    this.shop.stock(jobs)
+  }
+  /** Walk into the garden or the workshop, by its front door. */
+  enter(where: 'garden' | 'shop') {
+    const next = where === 'shop' ? (this.shop ??= buildWorkshop()) : this.garden
+    const walked = this.door, at = (walked && next.arrive) || { ...next.start, yaw: 0 }
+    this.door = false
+    if (next === this.room) return
+    this.room = next
+    this.focus = this.near = null
+    this.hooks.onNear(null)
+    this.hooks.onRect(null)
+    this.keys.clear()
+    this.vel.set(0, 0, 0)
+    this.grounded = true
+    this.pos.set(at.x, next.ground(at.x, at.z), at.z)
+    this.heading = at.yaw + Math.PI
+    this.yaw = at.yaw
+    this.pitch = 0.2
+    this.dist = where === 'shop' ? 4.6 : 6.2
+    this.distNow = 1.6
+    this.trip.t = 1
+    this.place()
+    this.avatar.reset()
+    this.perf = { n: 0, sum: 0, wait: 2, before: 0, undo: null, done: false }
+    this.renderer.domElement.setAttribute('aria-label', where === 'shop'
+      ? 'Woodworker’s shop. Use W A S D or arrow keys to walk, E to see what needs mending.'
+      : 'Museum garden. Use W A S D or arrow keys to walk, E to view a painting.')
+  }
   setInsets(i: Insets) {
     this.insets = i
     this.rectSent = false
@@ -121,8 +204,8 @@ export class MuseumEngine {
     this.rectSent = false
     if (i === null) {
       const s = this.spots[from!]
-      this.pos.set(s.pos.x + s.normal.x * 3.1, 0, s.pos.z + s.normal.z * 3.1)
-      this.pos.y = terrainH(this.pos.x, this.pos.z)
+      this.pos.set(s.pos.x + s.normal.x * (s.stand + 0.7), 0, s.pos.z + s.normal.z * (s.stand + 0.7))
+      this.pos.y = this.room.ground(this.pos.x, this.pos.z)
       this.heading = s.yaw + Math.PI
       this.yaw = s.yaw
       this.pitch = 0.16
@@ -143,7 +226,7 @@ export class MuseumEngine {
     cancelAnimationFrame(this.raf)
     this.off.abort()
     this.art.stop()
-    this.scene.traverse((o) => {
+    for (const r of [this.garden, this.shop]) r?.scene.traverse((o) => {
       const m = o as THREE.Mesh
       m.geometry?.dispose()
       const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : []
@@ -237,11 +320,11 @@ export class MuseumEngine {
     this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
     this.ray.setFromCamera(this.ndc, this.cam)
     this.ray.far = 46
-    const h = this.ray.intersectObjects(this.proxies)[0]
+    const h = this.ray.intersectObjects(this.room.proxies)[0]
     if (!h) return null
-    const i = this.proxies.indexOf(h.object as THREE.Mesh)
+    const i = this.room.proxies.indexOf(h.object as THREE.Mesh)
     const facing = this.spots[i].normal.dot(this.ray.ray.direction) < 0
-    return facing && this.art.paintings[i].project ? i : null
+    return facing && this.room.has(i) ? i : null
   }
   private resize() {
     const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1
@@ -286,23 +369,13 @@ export class MuseumEngine {
     this.vel.y -= 15 * dt
     this.pos.addScaledVector(this.vel, dt)
 
-    // stone, trunks, frames and the island's edge
-    const push = (x: number, z: number, r: number) => {
+    // stone, trunks, benches, and the edge of the island or the walls of the shop
+    this.room.hold(this.pos, (x, z, r) => {
       const dx = this.pos.x - x, dz = this.pos.z - z, d = Math.hypot(dx, dz)
       if (d < r && d > 1e-4) { this.pos.x = x + (dx / d) * r; this.pos.z = z + (dz / d) * r }
-    }
-    for (const o of this.world.circles) push(o.x, o.z, o.r + 0.32)
-    this.spots.forEach((q, i) => {
-      if (!this.art.paintings[i].project) return
-      if (!q.outer) push(q.pos.x, q.pos.z, 2.0)
-      const rx = q.normal.z, rz = -q.normal.x, half = PAINT_W / 2 + 0.2
-      const t = THREE.MathUtils.clamp((this.pos.x - q.pos.x) * rx + (this.pos.z - q.pos.z) * rz, -half, half)
-      push(q.pos.x + rx * t, q.pos.z + rz * t, 0.5)
     })
-    const r = Math.hypot(this.pos.x, this.pos.z), max = islandR(Math.atan2(this.pos.x, this.pos.z)) - 2.6
-    if (r > max) { this.pos.x *= max / r; this.pos.z *= max / r }
 
-    const h = terrainH(this.pos.x, this.pos.z)
+    const h = this.room.ground(this.pos.x, this.pos.z)
     if (this.pos.y <= h || (this.grounded && this.pos.y < h + 0.25)) {
       if (!this.grounded) this.avatar.land(-this.vel.y)
       this.pos.y = h; this.vel.y = 0; this.grounded = true
@@ -324,11 +397,15 @@ export class MuseumEngine {
     this.place()
     this.avatar.update(dt, this.time, speed, this.grounded ? 0 : 1, turn)
 
+    const door = this.room.leaving(this.pos)
+    if (door && !this.door) this.hooks.onDoor()
+    this.door = door
+
     // which painting are we admiring?
     let best: number | null = null, bd = 3.8
     this.spots.forEach((q, i) => {
-      if (!this.art.paintings[i].project) return
-      const dx = this.pos.x - q.pos.x - q.normal.x * 2.4, dz = this.pos.z - q.pos.z - q.normal.z * 2.4
+      if (!this.room.has(i)) return
+      const dx = this.pos.x - q.pos.x - q.normal.x * q.stand, dz = this.pos.z - q.pos.z - q.normal.z * q.stand
       const front = (this.pos.x - q.pos.x) * q.normal.x + (this.pos.z - q.pos.z) * q.normal.z
       // prefer the one you're facing
       const l = Math.hypot(this.pos.x - q.pos.x, this.pos.z - q.pos.z) || 1
@@ -341,15 +418,15 @@ export class MuseumEngine {
 
   /** While you look at a painting, the wanderer strolls over and looks too. */
   private admire(dt: number) {
-    const s = this.spots[this.focus!], rx = s.normal.z, rz = -s.normal.x, off = 0.9
-    const tx = s.pos.x - rx * off + s.normal.x * 1.7, tz = s.pos.z - rz * off + s.normal.z * 1.7
+    const s = this.spots[this.focus!], rx = s.normal.z, rz = -s.normal.x, off = 0.9, gap = s.stand - 0.7
+    const tx = s.pos.x - rx * off + s.normal.x * gap, tz = s.pos.z - rz * off + s.normal.z * gap
     let dx = tx - this.pos.x, dz = tz - this.pos.z, d = Math.hypot(dx, dz)
     if (d > 7) { const k = 5 / d; this.pos.x = tx - dx * k; this.pos.z = tz - dz * k; dx *= k; dz *= k; d = 5; this.place(); this.avatar.reset() }
     const sp = d > 0.08 ? Math.min(5.5, d * 4) : 0
     if (sp) { this.pos.x += (dx / d) * sp * dt; this.pos.z += (dz / d) * sp * dt }
     const want = d > 0.4 ? Math.atan2(dx, dz) : Math.atan2(rx * 0.7 - s.normal.x, rz * 0.7 - s.normal.z)
     this.heading += wrap(want - this.heading) * (1 - Math.exp(-dt * 7))
-    this.pos.y = terrainH(this.pos.x, this.pos.z)
+    this.pos.y = this.room.ground(this.pos.x, this.pos.z)
     this.vel.set(0, 0, 0)
     this.grounded = true
     this.place()
@@ -367,11 +444,12 @@ export class MuseumEngine {
     const dir = this.v2.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp)
     this.ray.set(head, dir)
     this.ray.far = this.dist
-    const h = this.ray.intersectObjects([...this.proxies.filter((_, i) => this.art.paintings[i].project), ...this.world.solids])[0]
-    const max = h ? Math.max(1.6, h.distance - 0.35) : this.dist
+    const h = this.ray.intersectObjects([...this.room.proxies.filter((_, i) => this.room.has(i)), ...this.room.solids])[0]
+    let max = h ? Math.max(1.6, h.distance - 0.35) : this.dist
+    if (this.room.reach) max = Math.min(max, this.room.reach(head, dir, max))
     this.distNow += (max - this.distNow) * (1 - Math.exp(-dt * (max < this.distNow ? 16 : 3.5)))
     const p = this.want.p.copy(head).addScaledVector(dir, this.distNow)
-    p.y = Math.max(p.y, terrainH(p.x, p.z) + 0.3)
+    p.y = Math.max(p.y, this.room.ground(p.x, p.z) + 0.3)
     head.y += 0.45
     this.want.q.setFromRotationMatrix(this.m4.lookAt(p, head, THREE.Object3D.DEFAULT_UP))
   }
@@ -379,15 +457,17 @@ export class MuseumEngine {
   private inspectPose() {
     const s = this.spots[this.focus!], W = this.host.clientWidth, H = this.host.clientHeight, i = this.insets
     const fw = Math.max(80, W - i.left - i.right), fh = Math.max(60, H - i.top - i.bottom)
-    const px = Math.min(fw, fh * (PAINT_W / PAINT_H)) // picture width in pixels
-    const m = PAINT_W / px // metres per pixel at the picture
+    const { w, h } = this.room.size(this.focus!), a = this.room.tilt
+    const px = Math.min(fw, fh * (w / h)) // its width in pixels
+    const m = w / px // metres per pixel at the picture
     const d = (m * H) / (2 * Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)))
     const cx = i.left + fw / 2 - W / 2, cy = i.top + fh / 2 - H / 2
-    const rx = s.normal.z, rz = -s.normal.x
-    this.want.p.set(s.pos.x + s.normal.x * d - rx * cx * m, s.pos.y + cy * m, s.pos.z + s.normal.z * d - rz * cx * m)
-    this.v1.copy(this.want.p).sub(s.normal)
+    const rx = s.normal.z, rz = -s.normal.x, back = Math.cos(a) * d + Math.sin(a) * cy * -m, up = Math.sin(a) * d + Math.cos(a) * cy * m
+    this.want.p.set(s.pos.x + s.normal.x * back - rx * cx * m, s.pos.y + up, s.pos.z + s.normal.z * back - rz * cx * m)
+    this.v1.copy(this.want.p).addScaledVector(s.normal, -Math.cos(a))
+    this.v1.y -= Math.sin(a)
     this.want.q.setFromRotationMatrix(this.m4.lookAt(this.want.p, this.v1, THREE.Object3D.DEFAULT_UP))
-    return { x: W / 2 + cx - px / 2, y: H / 2 + cy - (px * PAINT_H) / PAINT_W / 2, w: px, h: (px * PAINT_H) / PAINT_W }
+    return { x: W / 2 + cx - px / 2, y: H / 2 + cy - (px * h) / w / 2, w: px, h: (px * h) / w }
   }
 
   step(dt: number) {
@@ -398,16 +478,7 @@ export class MuseumEngine {
     if (this.focus === null) this.walk(dt)
     else this.admire(dt)
 
-    this.art.paintings.forEach((p, i) => {
-      if (!p.project) return
-      const u = p.picture.material.uniforms, on = this.focus === i || (this.focus === null && this.near === i) ? 1 : 0
-      p.near += (on - p.near) * (1 - Math.exp(-dt * 5))
-      u.uNear.value = p.near
-      if (u.uShow.value > 0 && u.uShow.value < 1) u.uShow.value = Math.min(1, u.uShow.value + dt * 0.62)
-      p.group.position.y = p.spot.pos.y + Math.sin(this.time * 0.8 + i * 1.7) * 0.055 * (this.focus === i ? 0 : 1)
-      p.group.position.x = p.spot.pos.x + p.spot.normal.x * p.near * 0.1 * (this.focus === i ? 0 : 1)
-      p.group.position.z = p.spot.pos.z + p.spot.normal.z * p.near * 0.1 * (this.focus === i ? 0 : 1)
-    })
+    this.room.tick(dt, this.time, this.near, this.focus, this.cam)
 
     const rect = this.focus === null ? (this.followPose(dt), null) : this.inspectPose()
     const t = this.trip
@@ -423,13 +494,11 @@ export class MuseumEngine {
       if (rect && !this.rectSent) { this.rectSent = true; this.hooks.onRect(rect) }
     }
 
-    const h = this.pos.y - terrainH(this.pos.x, this.pos.z)
+    const h = this.pos.y - this.room.ground(this.pos.x, this.pos.z)
     U.uPlayer.value.set(this.pos.x, h, this.pos.z)
     const f = this.v1.set(0, 0, -1).applyQuaternion(this.cam.quaternion)
     const fl = Math.hypot(f.x, f.z) || 1
     ;(U.uFocus.value as THREE.Vector2).set(this.cam.position.x + (f.x / fl) * 25, this.cam.position.z + (f.z / fl) * 25)
-    this.world.clouds.rotation.y = this.time * 0.0022
-    this.world.grass.update(this.cam.position)
     this.renderer.render(this.scene, this.cam)
   }
 
@@ -457,7 +526,7 @@ export class MuseumEngine {
     const dpr = this.dpr, lush = U.uLush.value
     const setDpr = (v: number) => { this.dpr = v; this.renderer.setPixelRatio(v); this.resize() }
     if (dpr > 1) { setDpr(Math.max(1, dpr - 0.375)); p.undo = () => setDpr(dpr) }
-    else if (lush > 0.3) { U.uLush.value = lush * 0.65; p.undo = () => { U.uLush.value = lush } }
+    else if (lush > 0.3 && this.room === this.garden) { U.uLush.value = lush * 0.65; p.undo = () => { U.uLush.value = lush } }
     else p.done = true
     p.before = avg
     p.wait = 0.6
@@ -465,7 +534,7 @@ export class MuseumEngine {
 
   /** test hook (dev only): jump somewhere and look a certain way */
   debug(x: number, z: number, yaw: number, pitch = 0.2, dist = 6.2) {
-    this.pos.set(x, terrainH(x, z), z)
+    this.pos.set(x, this.room.ground(x, z), z)
     this.yaw = yaw; this.pitch = pitch; this.dist = this.distNow = dist; this.heading = yaw + Math.PI
     this.trip.t = 1
     this.place(); this.avatar.reset()

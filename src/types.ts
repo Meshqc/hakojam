@@ -17,6 +17,10 @@ export type Project = {
   topics: string[]
   /** HakoJam categories (chips) */
   tags?: string[]
+  /** What it helps people do, when the person who posted it said so (otherwise worked out in goals.ts) */
+  goals?: string[]
+  /** Categories from topics.ts, when the person who posted it chose them */
+  categories?: string[]
   pushedAt?: string
   /** Cover chosen when posted (otherwise auto-picked from README / GitHub card) */
   cover?: string
