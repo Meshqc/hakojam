@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GATE_Z, GLSL, INNER, MAP_HALF, OUTER, RING, SUN, U, islandR, paintMaterial, pathD, terrainH } from './shading'
+import { flowers } from './flowers'
+import { blossomSheet, fallenPetals, sakura } from './sakura'
+import { GLSL, INNER, MAP_HALF, OUTER, SOFT_EDGE, SUN, U, islandR, paintMaterial, pathD, terrainH } from './shading'
 
 export type Spot = { pos: THREE.Vector3; normal: THREE.Vector3; yaw: number; outer: boolean }
 export type Circle = { x: number; z: number; r: number }
@@ -54,8 +56,9 @@ export function buildSpots(): Spot[] {
   return spots
 }
 
+type Shadow = { x: number; z: number; r: number; h: number; thick?: number }
 /* ---------- baked shade map: soft sunlight pattern on the ground ---------- */
-function bakeShade(trees: { x: number; z: number; r: number; h: number }[], spots: Spot[]) {
+function bakeShade(trees: Shadow[], spots: Spot[]) {
   const S = 768
   const cv = document.createElement('canvas')
   cv.width = cv.height = S
@@ -87,7 +90,7 @@ function bakeShade(trees: { x: number; z: number; r: number; h: number }[], spot
   // tree canopies as dappled blobs
   const r = rng(5)
   for (const t of trees) {
-    const n = Math.round(t.r * t.r * 2.2) + 8
+    const n = Math.round(t.r * t.r * (t.thick ?? 2.2)) + 8
     for (let i = 0; i < n; i++) {
       const a = r() * 6.283, d = Math.sqrt(r()) * t.r, q = (0.35 + r() * 0.75) * Math.min(1.5, t.r * 0.3)
       const [x, y] = P(t.x + Math.cos(a) * d, t.z + Math.sin(a) * d, t.h)
@@ -136,7 +139,7 @@ function sky() {
     }),
   )
   m.frustumCulled = false
-  m.renderOrder = -10
+  m.renderOrder = 4 // painted last, only where nothing covers it
   return m
 }
 
@@ -156,6 +159,7 @@ function cloudSea() {
     }),
   )
   sea.position.y = -30
+  sea.renderOrder = 3
   g.add(sea)
 
   const r = rng(11)
@@ -172,7 +176,7 @@ function cloudSea() {
     }
   }
   const im = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1, 4),
+    new THREE.IcosahedronGeometry(1, 3),
     new THREE.ShaderMaterial({
       uniforms: U,
       vertexShader: `varying vec3 vW,vN; void main(){ vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(position); gl_Position=projectionMatrix*viewMatrix*w; }`,
@@ -191,6 +195,7 @@ function cloudSea() {
   const m = new THREE.Matrix4()
   puffs.forEach((q, i) => im.setMatrixAt(i, m.makeScale(q.s * 1.15, q.s * 0.86, q.s * 1.15).setPosition(q.p)))
   im.frustumCulled = false
+  im.renderOrder = 2
   g.add(im)
   return { group: g, puffs: im }
 }
@@ -215,7 +220,7 @@ function ground() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
-  return new THREE.Mesh(
+  const m = new THREE.Mesh(
     g,
     new THREE.ShaderMaterial({
       uniforms: U,
@@ -224,13 +229,20 @@ function ground() {
         vec2 p=vW.xz;
         float e=pathD(p)+(noise(p*1.7)-.5)*.55+(noise(p*5.)-.5)*.18;
         vec3 gc=grassCol(p)*.93;
-        // worn stone path: big soft slabs with grassy seams
-        vec2 q=p*.62; vec2 id=floor(q); float best=9.,second=9.; float hid=0.;
-        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 c=id+vec2(x,y); vec2 o=c+.5+(vec2(hash(c),hash(c+5.))-.5)*.62;
-          float d=length(q-o); if(d<best){second=best;best=d;hid=hash(c+2.);}else if(d<second)second=d; }
-        float seam=smoothstep(.03,.13,second-best);
-        vec3 pc=uPath*(.93+.12*hid); pc=mix(mix(uPath*.8,gc,.35),pc,seam);
-        vec3 base=mix(pc,gc,smoothstep(-.12,.12,e));
+        vec3 base=gc;
+        if(e<.12){
+          // worn stone path: big soft slabs with grassy seams
+          vec2 q=p*.62; vec2 id=floor(q); float best=9.,second=9.; float hid=0.;
+          for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 c=id+vec2(x,y); vec2 o=c+.5+(vec2(hash(c),hash(c+5.))-.5)*.62;
+            float d=length(q-o); if(d<best){second=best;best=d;hid=hash(c+2.);}else if(d<second)second=d; }
+          float seam=smoothstep(.03,.13,second-best);
+          vec3 pc=uPath*(.93+.12*hid); pc=mix(mix(uPath*.8,gc,.35),pc,seam);
+          // petals blown onto the stones
+          vec2 g=p*3.1; vec2 gi=floor(g); float h=hash(gi+31.); vec2 o=fract(g)-.5-(vec2(hash(gi+7.),hash(gi+13.))-.5)*.6;
+          float a=h*40.; o=mat2(cos(a),-sin(a),sin(a),cos(a))*o;
+          pc=mix(pc,mix(uLeaf[10],uLeaf[11],h*3.),step(h,.34*smoothstep(46.,18.,length(p)))*smoothstep(.17,.14,length(o*vec2(1.,1.7))));
+          base=mix(pc,gc,smoothstep(-.12,.12,e));
+        }
         base*=1.-.10*smoothstep(.35,.0,abs(e-.12));
         float shd=shadeAt(p);
         vec3 col=base*mix(uSunCol,uShade,shd)+base*uSkyMid*.12;
@@ -240,6 +252,8 @@ function ground() {
       }`,
     }),
   )
+  m.renderOrder = 1 // after the grass that hides most of it
+  return m
 }
 
 function cliff(radius: (a: number) => number, depth: number, seed: number, top: (a: number) => number) {
@@ -275,30 +289,45 @@ function cliff(radius: (a: number) => number, depth: number, seed: number, top: 
   return g
 }
 
-/* ---------- grass: a patch that follows you, swept by gusts ---------- */
-function grass(count: number) {
-  const g = new THREE.InstancedBufferGeometry()
-  // a blade: two segments and a tip. x = side, y = height
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.78, 0.5, 0, 0.78, 0.5, 0, 0, 1, 0], 3))
-  g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4])
-  const r = rng(3), off = new Float32Array(count * 4)
+/* ---------- grass: planted in squares, so only what you can see is drawn ---------- */
+const PLOT = 9, FAR = 62
+/** How much of the grass to keep at a distance (same as `keep` below). */
+const keepAt = (d: number) => {
+  const t = Math.min(1, Math.max(0, (d - 11) / 33))
+  return 1 - 0.74 * t * t * (3 - 2 * t)
+}
+function grass(density: number) {
+  const count = Math.round(density * 25 * PLOT * PLOT)
+  const r = rng(3), off = new Float32Array(count * 4), rank = new Float32Array(count)
   for (let i = 0; i < off.length; i++) off[i] = r()
-  g.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4))
-  g.instanceCount = count
-  const m = new THREE.Mesh(
-    g,
-    new THREE.ShaderMaterial({
+  for (let i = 0; i < count; i++) rank[i] = i / count
+  const aOff = new THREE.InstancedBufferAttribute(off, 4), aRank = new THREE.InstancedBufferAttribute(rank, 1)
+  // a blade: two segments and a tip, or just one triangle far away. x = side, y = height
+  const blade = new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.78, 0.5, 0, 0.78, 0.5, 0, 0, 1, 0], 3)
+  const LEVELS = 10
+  const geo = (tris: number[]) => Array.from({ length: LEVELS }, (_, i) => {
+    const g = new THREE.InstancedBufferGeometry()
+    g.setAttribute('position', blade); g.setAttribute('aOff', aOff); g.setAttribute('aRank', aRank)
+    g.setIndex(tris)
+    g.instanceCount = Math.ceil((count * (i + 1)) / LEVELS)
+    g.boundingSphere = new THREE.Sphere(V(PLOT / 2, 1.6, PLOT / 2), PLOT * 0.71 + 2)
+    return g
+  })
+  const near = geo([0, 1, 2, 1, 3, 2, 2, 3, 4]), far = geo([0, 1, 4])
+  const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: U,
-      vertexShader: `${GLSL} uniform vec2 uFocus; attribute vec4 aOff; varying vec3 vBase,vSky; varying float vT,vG,vC,vS,vK;
-        const float TILE=62.;
+      vertexShader: `${GLSL} uniform float uLush; attribute vec4 aOff; attribute float aRank; varying vec3 vBase,vSky; varying float vT,vG,vC,vS,vK;
         void main(){
-          vec2 p=uFocus+mod(aOff.xy*TILE-uFocus,TILE)-TILE*.5;
-          float d=length(p-uFocus)/TILE;
+          vec2 plot=modelMatrix[3].xz;
+          vec2 p=plot+fract(aOff.xy+vec2(hash(plot),hash(plot+3.)))*${PLOT.toFixed(1)};
+          float d=length(p-cameraPosition.xz);
+          // thin out with distance, blade by blade, so nothing pops
+          float keep=(1.-.74*smoothstep(11.,44.,d))*uLush;
           float e=pathD(p)+(noise(p*1.7)-.5)*.55;
           float edge=islandR(atan(p.x,p.y))-length(p);
           float tall=.32+.34*aOff.z+.5*smoothstep(.45,.8,noise(p*.16+3.));
-          float h=tall*smoothstep(-.02,.55,e)*smoothstep(.5,.4,d)*smoothstep(.4,2.,edge);
-          float w=(.034+.03*aOff.w)*clamp(length(cameraPosition-vec3(p.x,terrainH(p),p.y))*.055,.75,2.7)*step(.02,h);
+          float h=tall*smoothstep(-.02,.55,e)*smoothstep(${FAR.toFixed(1)},50.,d)*smoothstep(.4,2.,edge)*smoothstep(0.,.07,keep-aRank);
+          float w=(.034+.03*aOff.w)*clamp(length(cameraPosition-vec3(p.x,terrainH(p),p.y))*.055,.75,2.7)*mix(1.45,1.,keep)*step(.02,h);
           float t=position.y;
           float a=aOff.w*6.283; vec2 side=vec2(cos(a),sin(a));
           // gusts travel across the meadow as bright waves
@@ -328,26 +357,48 @@ function grass(count: number) {
           gl_FragColor=vec4(mix(col,vSky,vK),1.);
           #include <colorspace_fragment>
         }`,
-    }),
-  )
-  m.frustumCulled = false
-  return { mesh: m, geo: g, full: count }
+  })
+  const group = new THREE.Group(), plots: { m: THREE.Mesh; x: number; z: number }[] = []
+  for (let x = -63; x < 63; x += PLOT)
+    for (let z = -63; z < 63; z += PLOT) {
+      let grows = false
+      for (let i = 0; i <= 6 && !grows; i++) for (let j = 0; j <= 6 && !grows; j++) {
+        const px = x + (i / 6) * PLOT, pz = z + (j / 6) * PLOT
+        grows = pathD(px, pz) > -0.3 && Math.hypot(px, pz) < islandR(Math.atan2(px, pz))
+      }
+      if (!grows) continue
+      const m = new THREE.Mesh(near[0], mat)
+      m.position.set(x, 0, z); m.updateMatrix(); m.matrixAutoUpdate = false
+      group.add(m); plots.push({ m, x: x + PLOT / 2, z: z + PLOT / 2 })
+    }
+  /** Before each frame: hide far plots, and draw only as many blades as each distance needs. */
+  const update = (cam: THREE.Vector3) => {
+    for (const q of plots) {
+      const d = Math.max(0, Math.hypot(q.x - cam.x, q.z - cam.z) - PLOT * 0.71)
+      q.m.visible = d < FAR
+      const level = Math.min(LEVELS, Math.ceil(keepAt(d) * U.uLush.value * LEVELS)) - 1
+      q.m.geometry = (d > 26 ? far : near)[Math.max(0, level)]
+    }
+  }
+  return { group, update }
 }
 
 /* ---------- foliage: soft leaf cards shaded like round volumes ---------- */
-type Puff = { c: THREE.Vector3; r: number; n: number; size: number; tint: number; squash?: number }
-function foliage(puffs: Puff[]) {
+export type Puff = { c: THREE.Vector3; r: number; n: number; size: number; tint: number; squash?: number }
+function foliage(puffs: Puff[], mat: THREE.Material, crown?: THREE.Vector3) {
   const r = rng(21)
   const total = puffs.reduce((s, p) => s + p.n, 0)
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), dat = new Float32Array(total * 4)
   let i = 0
-  const v = V()
+  const v = V(), out = V()
   for (const p of puffs)
     for (let k = 0; k < p.n; k++, i++) {
       v.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize()
       if (v.y < -0.35) v.y *= 0.4
       const d = p.r * (0.72 + 0.32 * r())
       pos.set([p.c.x + v.x * d, p.c.y + v.y * d * (p.squash ?? 0.8), p.c.z + v.z * d], i * 3)
+      // blossom is lit as part of the whole crown, not cloud by cloud
+      if (crown) v.multiplyScalar(0.75).add(out.set(pos[i * 3] - crown.x, (pos[i * 3 + 1] - crown.y) * 1.7, pos[i * 3 + 2] - crown.z).multiplyScalar(0.09)).normalize()
       nor.set([v.x, v.y, v.z], i * 3)
       dat.set([p.size * (0.7 + r() * 0.6), r(), p.tint, r()], i * 4)
     }
@@ -358,10 +409,16 @@ function foliage(puffs: Puff[]) {
   g.setAttribute('aNor', new THREE.InstancedBufferAttribute(nor, 3))
   g.setAttribute('aDat', new THREE.InstancedBufferAttribute(dat, 4))
   g.instanceCount = total
-  const m = new THREE.Mesh(
-    g,
-    new THREE.ShaderMaterial({
-      uniforms: U, side: THREE.DoubleSide,
+  const box = new THREE.Box3()
+  for (const p of puffs) box.expandByPoint(out.copy(p.c).addScalar(p.r + p.size)).expandByPoint(out.copy(p.c).addScalar(-p.r - p.size))
+  g.boundingSphere = box.getBoundingSphere(new THREE.Sphere())
+  return new THREE.Mesh(g, mat)
+}
+
+/** Leaves are drawn by formula; `blossom` paints each card with a cluster of cherry flowers instead. */
+const leafMaterial = (blossom?: THREE.Texture) =>
+  new THREE.ShaderMaterial({
+      uniforms: { ...U, uCard: { value: blossom ?? null } }, side: THREE.DoubleSide, ...(blossom ? SOFT_EDGE : {}),
       vertexShader: `uniform float uTime; attribute vec3 aPos,aNor; attribute vec4 aDat; varying vec2 vP; varying vec3 vW,vN; varying vec4 vD; varying vec3 vVx,vVy;
         void main(){
           float a=aDat.y*6.283+.12*sin(uTime*1.3+aPos.x*.6+aDat.w*6.);
@@ -369,11 +426,24 @@ function foliage(puffs: Puff[]) {
           vec3 c=aPos; float s=sin(uTime*.9+aPos.x*.25+aPos.z*.2);
           c+=vec3(.85,.12,.5)*s*.10*smoothstep(0.,8.,aPos.y+2.);
           vVx=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]); vVy=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+          ${blossom ? 'q*=1.15*smoothstep(.6,3.2,length(c-cameraPosition));' : ''}
           vec3 w=c+(vVx*q.x+vVy*q.y)*aDat.x;
           vW=w; vN=normalize(aNor+(vVx*q.x+vVy*q.y)*.35); vD=aDat;
           gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
         }`,
-      fragmentShader: `${GLSL} uniform vec3 uLeaf[9]; varying vec2 vP; varying vec3 vW,vN; varying vec4 vD; varying vec3 vVx,vVy;
+      fragmentShader: blossom ? `${GLSL} uniform sampler2D uCard; varying vec2 vP; varying vec3 vW,vN; varying vec4 vD;
+        void main(){
+          vec4 s=texture2D(uCard,vP*.5+.5);
+          float a=(s.a-.4)/max(fwidth(s.a),.001)+.5; if(a<=.02) discard;
+          vec2 k=s.rg/max(s.a,.001);
+          float l=dot(normalize(vN),uSun)*.5+vN.y*.42+(vD.w-.5)*.2+(k.x-.62)*.75;
+          vec3 col=mix(uLeaf[9],uLeaf[10],smoothstep(-.55,.05,l)); col=mix(col,uLeaf[11],smoothstep(.1,.6,l));
+          col=mix(col,uLeaf[9]*vec3(.95,.72,.8),k.y*.6);
+          col*=mix(mix(vec3(1.),uShade,.42),uSunCol,smoothstep(-.4,.25,l));
+          vec3 v=normalize(vW-cameraPosition); col+=uLeaf[10]*uSunCol*pow(max(dot(v,uSun),0.),4.)*.4;
+          gl_FragColor=vec4(haze(col,vW),min(a,1.));
+          #include <colorspace_fragment>
+        }` : `${GLSL} varying vec2 vP; varying vec3 vW,vN; varying vec4 vD; varying vec3 vVx,vVy;
         void main(){
           float r=length(vP), a=atan(vP.y,vP.x);
           float edge=.72+.2*cos(a*5.+vD.w*6.)+.08*cos(a*11.+vD.y*9.);
@@ -389,14 +459,10 @@ function foliage(puffs: Puff[]) {
           gl_FragColor=vec4(haze(col,vW),1.);
           #include <colorspace_fragment>
         }`,
-    }),
-  )
-  m.frustumCulled = false
-  return m
-}
+  })
 
 /** Tapered, slightly gnarled branch along a curve. */
-function limb(points: THREE.Vector3[], r0: number, r1: number, color = '#8a6a66', seg = 14, rad = 9) {
+export function limb(points: THREE.Vector3[], r0: number, r1: number, color = '#8a6a66', seg = 14, rad = 9) {
   const curve = new THREE.CatmullRomCurve3(points)
   const g = new THREE.TubeGeometry(curve, seg, 1, rad, false)
   const p = g.attributes.position, ctr = V(), v = V()
@@ -506,53 +572,14 @@ function motes(count: number) {
           vF=(.55+.45*sin(t*2.+aR.w*40.));
           gl_Position=projectionMatrix*v;
         }`,
-      fragmentShader: `uniform float uNight; uniform vec3 uLeaf[9]; varying vec2 vP; varying float vF;
+      fragmentShader: `uniform float uNight; uniform vec3 uLeaf[12]; varying vec2 vP; varying float vF;
         void main(){ float r=length(vP); if(r>1.) discard;
           vec3 col; float a;
           if(uNight>.5){ a=pow(1.-r,2.2)*vF; col=mix(vec3(1.,.82,.35),vec3(1.,1.,.85),smoothstep(.35,.0,r)); }
-          else { if(length(vP*vec2(1.,1.5))>.95) discard; a=.95; col=mix(uLeaf[1],uLeaf[2],smoothstep(-.6,.6,vP.y)); }
+          else { if(length(vP*vec2(1.,1.5))>.95) discard; a=.95; col=mix(uLeaf[10],uLeaf[11],smoothstep(-.6,.6,vP.y)); }
           gl_FragColor=vec4(col,a);
           #include <colorspace_fragment>
         }`,
-    }),
-  )
-  m.frustumCulled = false
-  return m
-}
-
-function flowers(count: number, blocked: Circle[]) {
-  const r = rng(77), d: number[] = []
-  for (let guard = 0; d.length < count * 4 && guard < count * 30; guard++) {
-    // grow in drifts
-    const a = r() * 6.283, R = Math.sqrt(r()) * 56, cx = Math.sin(a) * R, cz = Math.cos(a) * R, tint = Math.floor(r() * 3)
-    for (let i = 0; i < 9; i++) {
-      const x = cx + (r() - 0.5) * 4.6, z = cz + (r() - 0.5) * 4.6
-      if (pathD(x, z) < 0.5 || Math.hypot(x, z) > 56 || blocked.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + 0.2)) continue
-      d.push(x, z, r(), tint)
-    }
-  }
-  const g = new THREE.InstancedBufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))
-  g.setIndex([0, 1, 2, 0, 2, 3])
-  g.setAttribute('aF', new THREE.InstancedBufferAttribute(new Float32Array(d), 4))
-  g.instanceCount = d.length / 4
-  const m = new THREE.Mesh(
-    g,
-    new THREE.ShaderMaterial({
-      uniforms: U,
-      vertexShader: `${GLSL} attribute vec4 aF; varying vec2 vP; varying vec4 vF; varying vec3 vW;
-        void main(){ vP=position.xy; vF=aF; vec2 p=aF.xy;
-          float h=.42+.4*aF.z; vec2 wd=vec2(.85,.5); float gust=smoothstep(.42,.85,noise(p*.085-wd*uTime*.75));
-          vec3 w=vec3(p.x,terrainH(p)+h,p.y); w.xz+=wd*(.1+.3*gust+.04*sin(uTime*2.+aF.z*30.));
-          vW=w; vec4 v=viewMatrix*vec4(w,1.); v.xy+=position.xy*(.1+.07*aF.z);
-          gl_Position=projectionMatrix*v; }`,
-      fragmentShader: `${GLSL} uniform vec3 uLeaf[9]; varying vec2 vP; varying vec4 vF; varying vec3 vW;
-        void main(){ float r=length(vP),a=atan(vP.y,vP.x)+vF.z*6.; if(r>.66+.3*cos(a*5.)) discard;
-          vec3 c=vF.w<.5?uLeaf[2]:vF.w<1.5?uLeaf[7]:vec3(1.,.97,.9);
-          c=mix(vec3(1.,.78,.3),c,smoothstep(.2,.28,r));
-          c*=mix(uSunCol,uShade,shadeAt(vF.xy));
-          gl_FragColor=vec4(haze(c,vW),1.);
-          #include <colorspace_fragment> }`,
     }),
   )
   m.frustumCulled = false
@@ -566,28 +593,19 @@ export function buildWorld(scene: THREE.Scene, spots: Spot[], quality: number) {
   const solids: THREE.Mesh[] = [] // things the camera shouldn't pass through
   const puffs: Puff[] = []
   const wood: THREE.BufferGeometry[] = []
-  const shadeTrees: { x: number; z: number; r: number; h: number }[] = []
+  const shadeTrees: Shadow[] = []
 
   scene.add(sky())
   const clouds = cloudSea()
   scene.add(clouds.group, ground())
 
-  /* the great blossom tree */
-  const y0 = terrainH(0, 0)
-  wood.push(limb([V(0, y0 - 0.6, 0), V(0.35, y0 + 2.4, 0.1), V(-0.3, y0 + 5, -0.2), V(0.1, y0 + 11.5, 0)], 1.45, 0.16, '#8f6b69', 22, 14))
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.047 + 0.4
-    wood.push(limb([V(0, y0 + 0.9, 0), V(Math.sin(a) * 1.5, y0 + 0.25, Math.cos(a) * 1.5), V(Math.sin(a + 0.2) * 3, terrainH(Math.sin(a) * 3, Math.cos(a) * 3) - 0.35, Math.cos(a + 0.2) * 3)], 0.62, 0.14, '#8f6b69', 10, 8))
-    const len = 5.4 + r() * 1.6, up = 8.6 + r() * 2.2
-    const tip = V(Math.sin(a) * len, y0 + up, Math.cos(a) * len)
-    wood.push(limb([V(0, y0 + 4.2 + i * 0.35, 0), V(Math.sin(a) * len * 0.42, y0 + 6.7, Math.cos(a) * len * 0.42), V(Math.sin(a) * len * 0.72, y0 + 6.2 + (up - 6.2) * 0.72, Math.cos(a) * len * 0.72)], 0.5, 0.05, '#8f6b69', 12, 8))
-    puffs.push({ c: tip.clone().add(V(0, 0.9, 0)), r: 3.1 + r() * 0.7, n: 330, size: 0.62, tint: 0, squash: 0.68 })
-    const b = a + 0.52
-    puffs.push({ c: V(Math.sin(b) * 3.6, y0 + 11.6 + r(), Math.cos(b) * 3.6), r: 2.9, n: 260, size: 0.62, tint: 0, squash: 0.7 })
-  }
-  puffs.push({ c: V(0, y0 + 13.4, 0), r: 3.6, n: 420, size: 0.66, tint: 0, squash: 0.7 })
-  circles.push({ x: 0, z: 0, r: 2.1 })
-  shadeTrees.push({ x: 0, z: 0, r: 8.6, h: 10.5 })
+  /* the great cherry tree */
+  const tree = sakura(rng(9)), y0 = terrainH(0, 0)
+  scene.add(new THREE.Mesh(merge(tree.wood), paintMaterial({ cast: true, bark: true })))
+  scene.add(foliage(tree.clouds, leafMaterial(blossomSheet()), V(0, y0 + 8, 0)))
+  scene.add(fallenPetals(Math.round(2400 * Math.max(0.5, quality)), rng(31)))
+  circles.push({ x: 0, z: 0, r: tree.trunk })
+  shadeTrees.push({ x: 0, z: 0, r: tree.crown, h: tree.height, thick: 1.1 })
 
   /* a grove around the rim */
   for (let i = 0, guard = 0; i < 34 && guard < 900; guard++) {
@@ -646,7 +664,7 @@ export function buildWorld(scene: THREE.Scene, spots: Spot[], quality: number) {
   scene.add(new THREE.Mesh(merge(lamp.glass), paintMaterial({ glow: 1 })))
   const trunk = new THREE.Mesh(merge(wood), paintMaterial({ cast: true }))
   scene.add(trunk)
-  const trunkProxy = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 9, 10).translate(0, y0 + 4.5, 0))
+  const trunkProxy = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.8, 5, 10).translate(0, y0 + 2.5, 0))
   solids.push(trunkProxy)
 
   /* rock beneath, and other islands out in the clouds */
@@ -669,10 +687,17 @@ export function buildWorld(scene: THREE.Scene, spots: Spot[], quality: number) {
   })
   scene.add(new THREE.Mesh(merge(rock), paintMaterial()))
 
-  scene.add(foliage(puffs))
-  scene.add(flowers(1300, circles))
-  const gr = grass(Math.round(quality * 95000))
-  scene.add(gr.mesh)
+  // eight wedges of the garden and each far island on its own, so the ones behind you are skipped
+  const wedges = new Map<number, Puff[]>(), leaves = leafMaterial()
+  for (const p of puffs) {
+    const far = isles.findIndex(([x, , z, R]) => Math.hypot(p.c.x - x, p.c.z - z) < R)
+    const k = far >= 0 ? 8 + far : Math.floor((Math.atan2(p.c.x, p.c.z) / (Math.PI * 2) + 0.5) * 7.999)
+    wedges.set(k, [...(wedges.get(k) ?? []), p])
+  }
+  for (const w of wedges.values()) scene.add(foliage(w, leaves))
+  scene.add(flowers(Math.round(2600 * Math.max(0.55, quality)), circles, rng(77)))
+  const gr = grass(quality)
+  scene.add(gr.group)
   scene.add(motes(170))
   U.uMap.value = bakeShade(shadeTrees, spots)
 

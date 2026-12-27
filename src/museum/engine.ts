@@ -69,7 +69,7 @@ export class MuseumEngine {
     const t0 = performance.now()
     const coarse = matchMedia('(pointer: coarse)').matches
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-    this.dpr = Math.min(devicePixelRatio, coarse ? 1.5 : 1.75)
+    this.dpr = Math.min(devicePixelRatio, 1.5) // edges are smoothed too, so more pixels only cost time
     this.renderer.setPixelRatio(this.dpr)
     this.renderer.domElement.className = 'mz-canvas'
     this.renderer.domElement.tabIndex = 0
@@ -77,6 +77,7 @@ export class MuseumEngine {
     host.prepend(this.renderer.domElement)
 
     applyMood(MOODS[mood], 1)
+    U.uLush.value = 1
     this.mood = mood
     this.world = buildWorld(this.scene, this.spots, coarse ? 0.42 : 1)
     this.art = buildPaintings(this.scene, this.spots)
@@ -149,8 +150,8 @@ export class MuseumEngine {
       for (const mt of mats) {
         const map = (mt as THREE.MeshBasicMaterial).map
         map?.dispose()
-        const pic = (mt as THREE.ShaderMaterial).uniforms?.uPic?.value as THREE.Texture | undefined
-        pic?.dispose()
+        const own = (mt as THREE.ShaderMaterial).uniforms
+        for (const k of ['uPic', 'uSheet', 'uCard']) (own?.[k]?.value as THREE.Texture | undefined)?.dispose()
         mt.dispose()
       }
     })
@@ -428,18 +429,22 @@ export class MuseumEngine {
     const fl = Math.hypot(f.x, f.z) || 1
     ;(U.uFocus.value as THREE.Vector2).set(this.cam.position.x + (f.x / fl) * 25, this.cam.position.z + (f.z / fl) * 25)
     this.world.clouds.rotation.y = this.time * 0.0022
+    this.world.grass.update(this.cam.position)
     this.renderer.render(this.scene, this.cam)
   }
 
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop)
+    // standing at a painting, only the breeze moves: half the frames are plenty
+    const still = this.focus !== null && this.trip.t >= 1 && this.moodT <= 0
+    if (still && now - this.last < 28) return
     const raw = this.last ? (now - this.last) / 1000 : 0.016
     this.last = now
     if (document.hidden || this.paused) return
     this.step(Math.min(raw, 0.05))
     // keep it smooth: shed pixels, then grass, on slower machines
     const p = this.perf
-    if (p.done) return
+    if (p.done || still) return
     if (p.wait > 0) { p.wait -= raw; return }
     p.sum += raw
     if (++p.n < 45) return
@@ -449,10 +454,10 @@ export class MuseumEngine {
     if (p.undo && avg > p.before * 0.93) { p.undo(); p.done = true; return }
     p.undo = null
     if (avg < 0.024) return
-    const g = this.world.grass, dpr = this.dpr, blades = g.geo.instanceCount
+    const dpr = this.dpr, lush = U.uLush.value
     const setDpr = (v: number) => { this.dpr = v; this.renderer.setPixelRatio(v); this.resize() }
     if (dpr > 1) { setDpr(Math.max(1, dpr - 0.375)); p.undo = () => setDpr(dpr) }
-    else if (blades > g.full * 0.3) { g.geo.instanceCount = Math.round(blades * 0.65); p.undo = () => { g.geo.instanceCount = blades } }
+    else if (lush > 0.3) { U.uLush.value = lush * 0.65; p.undo = () => { U.uLush.value = lush } }
     else p.done = true
     p.before = avg
     p.wait = 0.6
@@ -464,6 +469,6 @@ export class MuseumEngine {
     this.yaw = yaw; this.pitch = pitch; this.dist = this.distNow = dist; this.heading = yaw + Math.PI
     this.trip.t = 1
     this.place(); this.avatar.reset()
-    return { sun: SUN.toArray(), dpr: this.dpr, grass: this.world.grass.geo.instanceCount, info: { ...this.renderer.info.render } }
+    return { sun: SUN.toArray(), dpr: this.dpr, lush: U.uLush.value, info: { ...this.renderer.info.render } }
   }
 }
