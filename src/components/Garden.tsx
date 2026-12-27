@@ -20,7 +20,7 @@ export function Garden({ sky, children }: { sky: Sky; children: ReactNode }) {
       <div className="garden-view" aria-hidden>
         {SKIES.filter((s) => seen.includes(s)).map((s) => (
           <picture key={s} className={(s === shown ? 'on' : '') + (ready.length < 2 && s === shown ? ' first' : '')}>
-            <source media="(max-width: 700px)" srcSet={view(s, true)} />
+            <source media="(max-width: 560px)" srcSet={view(s, true)} />
             <img src={view(s)} alt="" onLoad={() => setReady((r) => (r.includes(s) ? r : [...r, s]))} />
           </picture>
         ))}

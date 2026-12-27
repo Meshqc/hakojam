@@ -284,18 +284,25 @@ a { color: var(--accent); }
 }
 
 @media (max-width: 700px) {
-  .garden { height: 510px; }
   .media-toolbar .btn { min-width: 0; font-size: 0; }
   .tab { padding: 9px 11px; font-size: 13.5px; }
-  .garden-view img { object-position: 50% 100%; }
-  .garden-copy { left: 20px; right: 20px; top: 76px; width: auto; text-align: center; }
-  .garden-copy h1 { font-size: 33px; margin-bottom: 14px; }
   .enter { padding: 10px 14px 10px 18px; font-size: 14.5px; }
   .frame { padding: 5px; border-radius: 7px; }
   .card-media { padding: 4px; min-height: 50px; }
   .card-body { padding: 11px 2px 0; }
   .card-name { font-size: 18px; }
   .card-pitch { font-size: 13.5px; }
+}
+
+/* phones get the tall artwork, with the headline in the sky above the arch */
+@media (max-width: 560px) {
+  .garden { height: max(510px, 76vw + 215px); }
+  .garden-view img { object-position: 50% 100%; }
+  .garden-copy { left: 20px; right: 20px; top: 76px; width: auto; text-align: center; }
+  .garden-copy h1 { font-size: 33px; margin-bottom: 14px; }
+}
+@media (min-width: 561px) and (max-width: 800px) {
+  .garden-view img { object-position: 50% 70%; }
 }
 
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
