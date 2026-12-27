@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit -p . && vite build",
+    "test": "node --disable-warning=ExperimentalWarning --test test/site.test.mjs test/robot.test.mjs",
+    "test:browser": "node --test test/browser.test.mjs",
     "preview": "vite preview",
     "robot": "node --disable-warning=ExperimentalWarning robot/run.mjs public/catalog"
   },
