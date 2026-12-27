@@ -27,7 +27,7 @@ npm run dev        # http://localhost:5199
 | **Robot** | Every 6 hours it finds projects on GitHub, opens each product in a real browser, photographs it (desktop, whole page, phone), and tests whether it runs inside HakoJam. Visitors get finished files, so browsing never hits GitHub's rate limit. |
 | **Feed** | Masonry, image-first cards. Each picture is the best screenshot in the README, or the robot's photo of the product. Projects with nothing to show are left out. |
 | **For you** | Hand-picked starter projects with human one-liners (`src/seed.ts`), then the whole collection: popular, rising, new, and topics like self-hosted, AI, games, macOS. Lists, courses and docs are skipped. Category chips filter everything. |
-| **Museum** | A 3D sky garden you walk through as a little cloaked painter. 24 projects hang as paintings; step up to one (E, click or tap) and the **real product runs inside the frame**. Five collections, at different times of day: Curator’s picks, For you, Trending, Fresh this week, and Lend a hand, where each label says what the makers need. WASD/arrows, Shift to run, Space to jump, drag to look; on phones, drag left to walk and right to look. Sites that refuse embedding show their picture and a link. Code in `src/museum/`, plain three.js, loaded only when opened. |
+| **Museum** | A 3D sky garden you walk through as a little cloaked painter. 24 projects hang as paintings around a great cherry tree, in a meadow of twelve kinds of flower; step up to one (E, click or tap) and the **real product runs inside the frame**. Five collections, at different times of day: Curator’s picks, For you, Trending, Fresh this week, and Lend a hand, where each label says what the makers need. WASD/arrows, Shift to run, Space to jump, drag to look; on phones, drag left to walk and right to look. Sites that refuse embedding show their picture and a link. Code in `src/museum/`, plain three.js, loaded only when opened. |
 | **Trending / Fresh this week** | From the collection: projects under 45 days old by stars, and projects under 10 days old. |
 | **Search** | Searches the collection instantly. One button widens it to all of GitHub. |
 | **Lend a hand** | Open requests for help from across the collection, each next to a picture of the product. Filter by beginner-friendly, topic and language; tasks somebody is already on are hidden first. The robot saves room for small projects that ask for help. |
@@ -67,7 +67,7 @@ src/
     LendAHand.tsx    open requests for help, with filters
     Composer.tsx     "Share a project" flow
     Museum.tsx       the museum's screen: collections, wall label, live site in the frame
-  museum/          the 3D garden: engine (walking, camera), world, avatar, paintings, moods (time of day)
+  museum/          the 3D garden: engine (walking, camera), world, sakura (the cherry tree), flowers, avatar, paintings, moods (time of day)
 ```
 
 ```

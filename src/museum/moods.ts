@@ -9,6 +9,8 @@ export type Mood = {
   leafA: [string, string, string]
   leafB: [string, string, string]
   leafC: [string, string, string]
+  /** the great cherry tree, its falling petals and the carpet they make */
+  sakura: [string, string, string]
   night: number
 }
 
@@ -21,6 +23,7 @@ export const MOODS: Record<MoodName, Mood> = {
     leafA: ['#d9698f', '#f7a3b8', '#ffe3e0'],
     leafB: ['#3f8f63', '#79c06a', '#d3ea86'],
     leafC: ['#8a78d6', '#b9a6f2', '#ece2ff'],
+    sakura: ['#d083b0', '#fac0db', '#fff2f8'],
     night: 0,
   },
   dusk: {
@@ -31,6 +34,7 @@ export const MOODS: Record<MoodName, Mood> = {
     leafA: ['#b8447c', '#f07f8f', '#ffcfa8'],
     leafB: ['#4a7a5c', '#a3a85a', '#f5cf78'],
     leafC: ['#6a55b8', '#b583d6', '#ffcadf'],
+    sakura: ['#ab5c9c', '#f0a2c8', '#ffdde4'],
     night: 0.3,
   },
   morning: {
@@ -41,6 +45,7 @@ export const MOODS: Record<MoodName, Mood> = {
     leafA: ['#e58fae', '#fbc4d0', '#fff3f1'],
     leafB: ['#4aa583', '#8dd4a0', '#e2f6c0'],
     leafC: ['#7f9fe0', '#b4ccf7', '#eef5ff'],
+    sakura: ['#dd9ab6', '#fbd3de', '#fffaf8'],
     night: 0,
   },
   night: {
@@ -51,6 +56,7 @@ export const MOODS: Record<MoodName, Mood> = {
     leafA: ['#6b4a9e', '#b27fd0', '#f3c4ee'],
     leafB: ['#26566e', '#4a9088', '#a9dcb4'],
     leafC: ['#4a55b0', '#7f8fe6', '#cfe0ff'],
+    sakura: ['#7a5bab', '#c99add', '#fbe2f8'],
     night: 1,
   },
 }

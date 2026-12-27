@@ -12,6 +12,15 @@ export const SUN = new THREE.Vector3(-0.7, 0.62, 0.36).normalize()
 const c = (hex = '#fff') => ({ value: new THREE.Color(hex) })
 
 /** Uniform objects are shared by reference, so changing one repaints the whole world. */
+/**
+ * Smooth edges for cut-out petals. The soft alpha only decides how much of a pixel is covered:
+ * it must never reach the canvas, or the page behind would shine through as a pale outline.
+ */
+export const SOFT_EDGE = {
+  alphaToCoverage: true, blending: THREE.CustomBlending,
+  blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+} as const
+
 export const U = {
   uTime: { value: 0 },
   uSun: { value: SUN },
@@ -21,7 +30,8 @@ export const U = {
   uNight: { value: 0 },
   uSunCol: c(), uShade: c(), uSkyTop: c(), uSkyMid: c(), uSkyLow: c(),
   uGrassLo: c(), uGrassHi: c(), uPath: c(), uCloudLit: c(), uCloudShade: c(),
-  uLeaf: { value: Array.from({ length: 9 }, () => new THREE.Color()) },
+  uLush: { value: 1 }, // how much grass to grow, 0 to 1
+  uLeaf: { value: Array.from({ length: 12 }, () => new THREE.Color()) },
 }
 
 const tmp = new THREE.Color()
@@ -32,7 +42,7 @@ export function applyMood(m: Mood, k: number) {
   to(U.uSkyTop, m.skyTop); to(U.uSkyMid, m.skyMid); to(U.uSkyLow, m.skyLow)
   to(U.uGrassLo, m.grassLo); to(U.uGrassHi, m.grassHi); to(U.uPath, m.path)
   to(U.uCloudLit, m.cloudLit); to(U.uCloudShade, m.cloudShade)
-  ;[...m.leafA, ...m.leafB, ...m.leafC].forEach((hex, i) => U.uLeaf.value[i].lerp(tmp.set(hex), k))
+  ;[...m.leafA, ...m.leafB, ...m.leafC, ...m.sakura].forEach((hex, i) => U.uLeaf.value[i].lerp(tmp.set(hex), k))
   U.uNight.value += (m.night - U.uNight.value) * k
 }
 
@@ -61,6 +71,7 @@ export const GLSL = /* glsl */ `
 uniform float uTime, uNight;
 uniform vec3 uSun, uPlayer, uSunCol, uShade, uSkyTop, uSkyMid, uSkyLow, uGrassLo, uGrassHi, uPath, uCloudLit, uCloudShade;
 uniform sampler2D uMap;
+uniform vec3 uLeaf[12];
 float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -113,7 +124,7 @@ vec3 paint(vec3 base, vec3 N, vec3 V, float shd){
 }`
 
 /** Flat-colour painterly material. Colours come from vertex colours; works instanced too. */
-export function paintMaterial(o: { glow?: number; map?: boolean; side?: THREE.Side; cast?: boolean; lift?: number } = {}) {
+export function paintMaterial(o: { glow?: number; map?: boolean; side?: THREE.Side; cast?: boolean; lift?: number; bark?: boolean } = {}) {
   return new THREE.ShaderMaterial({
     vertexColors: true,
     side: o.side ?? THREE.FrontSide,
@@ -136,6 +147,7 @@ export function paintMaterial(o: { glow?: number; map?: boolean; side?: THREE.Si
         vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N;
         vec3 V=normalize(cameraPosition-vW);
         vec3 base=vC*(.97+.06*noise(vW.xz*2.+vW.y*3.));
+        ${o.bark ? '// cherry bark: glossy bands with pale level flecks\n        base*=.86+.26*noise(vec2((vW.x-vW.z)*1.1,vW.y*5.)); base*=1.+.55*smoothstep(.74,.88,noise(vec2((vW.x+vW.z)*4.,vW.y*13.)))*smoothstep(7.5,4.5,vW.y);' : ''}
         float shd=${o.cast ? 'shadeAt(vW.xz)*smoothstep(1.6,.1,vW.y-terrainH(vW.xz))' : '0.'};
         vec3 col=paint(base,N,V,shd);
         col=mix(col,base*mix(vec3(1.),uSunCol,.6)*(.86+.16*max(N.y,0.)+.1*dot(N,uSun)),${(o.lift ?? 0).toFixed(2)});
