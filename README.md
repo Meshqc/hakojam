@@ -2,7 +2,7 @@
 
 Live: https://meshqc.github.io/meshfeed/
 
-**GitHub × RedNote: a social feed of projects, not code.**
+**A social feed of GitHub projects, not code.**
 
 Today you open a GitHub repo, read the README, then go open the website separately to see what it actually is.
 Meshfeed flips that around: every post is a project you can *see* first (screenshots, demo GIFs, the live site)
@@ -21,7 +21,7 @@ npm run dev        # http://localhost:5199
 |---|---|
 | **Homepage** | The museum's front garden: each tab is a different time of day (`src/assets/garden`, rendered from the 3D scene), and projects hang below as framed pictures. |
 | **Robot** | Every 6 hours it finds projects on GitHub, opens each product in a real browser, photographs it (desktop, whole page, phone), and tests whether it runs inside Meshfeed. Visitors get finished files, so browsing never hits GitHub's rate limit. |
-| **Feed** | Masonry, image-first cards (RedNote style). Each picture is the best screenshot in the README, or the robot's photo of the product. Projects with nothing to show are left out. |
+| **Feed** | Masonry, image-first cards. Each picture is the best screenshot in the README, or the robot's photo of the product. Projects with nothing to show are left out. |
 | **For you** | Hand-picked starter projects with human one-liners (`src/seed.ts`), then the whole collection: popular, rising, new, and topics like self-hosted, AI, games, macOS. Lists, courses and docs are skipped. Category chips filter everything. |
 | **Museum** | A 3D sky garden you walk through as a little cloaked painter. 24 projects hang as paintings; step up to one (E, click or tap) and the **real product runs inside the frame**. Four collections, each at its own time of day: Curator’s picks (afternoon), For you (night), Trending (dusk), Fresh this week (morning). WASD/arrows, Shift to run, Space to jump, drag to look; on phones, drag left to walk and right to look. Sites that refuse embedding show their picture and a link. Code in `src/museum/`, plain three.js, loaded only when opened. |
 | **Trending / Fresh this week** | From the collection: projects under 45 days old by stars, and projects under 10 days old. |
