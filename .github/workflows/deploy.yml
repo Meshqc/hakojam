@@ -24,6 +24,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Add the robot's collection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash robot/fetch-catalog.sh
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

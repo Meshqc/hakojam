@@ -188,6 +188,8 @@ a { color: var(--accent); }
 .gallery-stage img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 24px); max-height: 100%; object-fit: contain; border-radius: 8px; }
 .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.9); color: var(--ink); display: grid; place-items: center; }
 .nav.prev { left: 16px; } .nav.next { right: 16px; }
+.tour { position: absolute; inset: 0 12px; overflow-y: auto; border-radius: 8px; background: #fff; }
+.gallery-stage .tour img { position: static; display: block; width: 100%; max-width: none; max-height: none; border-radius: 0; }
 .media-label { position: absolute; left: 24px; bottom: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 10px; border-radius: 999px; }
 .thumbs { display: flex; gap: 8px; padding: 12px; overflow-x: auto; }
 .thumb { flex: none; width: 76px; height: 52px; border-radius: 8px; overflow: hidden; opacity: 0.5; border: 2px solid transparent; background: #3d2f55; }

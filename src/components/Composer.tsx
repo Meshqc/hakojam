@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { inCatalog } from '../catalog'
 import { RateLimitError, getReadme, getRepo, ogImage, parseRepoRef, pickCover, readmeImages, siteShot } from '../github'
 import { TAGS } from '../seed'
 import { useSocial } from '../social'
@@ -31,7 +32,7 @@ export function Composer({ onClose, onPosted }: { onClose: () => void; onPosted:
     setError(null)
     setLoading(true)
     try {
-      const p = await getRepo(id)
+      const p = inCatalog(id) ?? (await getRepo(id))
       const md = await getReadme(p.id)
       const imgs = md ? readmeImages(md, p.id).slice(0, 8) : []
       const options = [...imgs, ...(p.homepage ? [siteShot(p.homepage)] : []), ogImage(p.id)]

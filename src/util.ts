@@ -17,10 +17,6 @@ export function timeAgo(iso?: string): string {
   return `${Math.floor(d / 365)}y ago`
 }
 
-export function daysAgo(n: number): string {
-  return new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
-}
-
 export function hostOf(url?: string): string {
   if (!url) return ''
   try {

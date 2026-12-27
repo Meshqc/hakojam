@@ -20,6 +20,13 @@ export type Project = {
   pushedAt?: string
   /** Cover chosen when posted (otherwise auto-picked from README / GitHub card) */
   cover?: string
+  createdAt?: string
+  /** The owner's number on GitHub, for their picture */
+  face?: number
+  /** What the robot photographed, and whether the product runs inside our frame */
+  pics?: { ratio: number; page: boolean; phone: boolean; embed: boolean; at: string; src?: string }
+  /** One of our hand-picked favourites (they keep it when a repo is renamed) */
+  pick?: boolean
   postedBy?: string
   postedAt?: string
 }

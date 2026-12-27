@@ -1,23 +1,21 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { fresh, inCatalog, loadCatalog, searchCatalog, trending } from './catalog'
 import { Card } from './components/Card'
 import { Composer } from './components/Composer'
 import { Garden, type Sky } from './components/Garden'
 import { Chevron, Plus, Search } from './components/Icons'
 import { ProjectSheet } from './components/ProjectSheet'
-import { useDiscover } from './discover'
-import { RateLimitError, fetchRepos, getRepo, inferTags, looksLikeProduct, searchRepos } from './github'
+import { RateLimitError, getRepo, searchRepos } from './github'
 import { SEED_PROJECTS, TAGS } from './seed'
 import { useSocial } from './social'
 import type { Project } from './types'
-import { daysAgo } from './util'
+import { hostOf } from './util'
 
 // three.js only downloads when someone visits
 const Museum = lazy(() => import('./components/Museum'))
 
-const LIVE_QUERY = {
-  trending: () => `created:>${daysAgo(45)} stars:>150`,
-  fresh: () => `created:>${daysAgo(10)} stars:>20`,
-}
+/** Cards hung at a time as you scroll. */
+const PAGE = 40
 
 type Tab = 'foryou' | 'trending' | 'fresh' | 'saved' | 'search'
 
@@ -39,8 +37,6 @@ const SCENES: Record<Tab, { sky: Sky; title: string }> = {
 
 type SheetTab = 'about' | 'contribute' | 'comments'
 
-const SEED_IDS = new Set(SEED_PROJECTS.map((p) => p.id.toLowerCase()))
-
 /** Column count matching the CSS breakpoints. Cards go round-robin into fixed columns so loading more never reshuffles what's on screen. */
 function useColumns() {
   const calc = () => (innerWidth <= 800 ? 2 : innerWidth <= 1150 ? 3 : innerWidth <= 1500 ? 4 : 5)
@@ -53,10 +49,13 @@ function useColumns() {
   return n
 }
 
-function mergeLive(base: Project, live?: Project): Project {
-  if (!live) return base
-  // keep our curated pitch, tags and homepage; take live numbers & metadata from GitHub
-  return { ...live, pitch: base.pitch, tags: base.tags, homepage: base.homepage ?? live.homepage, cover: base.cover, postedBy: base.postedBy, postedAt: base.postedAt }
+/** Your own posts and saves, with the robot's pictures and today's numbers when it knows the project. */
+const freshen = (p: Project): Project => {
+  const c = inCatalog(p.id)
+  // a post keeps the website its author typed; the robot's pictures only count if they show that site
+  const homepage = p.postedBy ? p.homepage : c?.homepage
+  const pics = hostOf(homepage) === hostOf(c?.homepage) ? c?.pics : undefined
+  return c ? { ...c, pitch: p.pitch ?? c.pitch, tags: p.tags ?? c.tags, homepage, pics, cover: p.cover, postedBy: p.postedBy, postedAt: p.postedAt } : { ...p, pics: undefined } // its pictures left with it
 }
 
 export default function App() {
@@ -65,15 +64,17 @@ export default function App() {
   const [tag, setTag] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [submitted, setSubmitted] = useState('')
-  const [seed, setSeed] = useState<Project[]>(SEED_PROJECTS)
-  const [live, setLive] = useState<Project[]>([])
-  const [loading, setLoading] = useState(false)
+  /** null while the collection is still arriving */
+  const [catalog, setCatalog] = useState<Project[] | null>(null)
+  const [shown, setShown] = useState(PAGE)
+  /** results from all of GitHub, only fetched when asked for */
+  const [wider, setWider] = useState<Project[] | null>(null)
+  const [searching, setSearching] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [open, setOpen] = useState<Project | null>(null)
   const [openTab, setOpenTab] = useState<SheetTab>('about')
   const [composing, setComposing] = useState(false)
   const [museum, setMuseum] = useState(false)
-  const discover = useDiscover(SEED_IDS)
   const cols = useColumns()
   const [scrolled, setScrolled] = useState(false)
   const sentinel = useRef<HTMLDivElement>(null)
@@ -85,80 +86,54 @@ export default function App() {
     return () => removeEventListener('scroll', f)
   }, [])
 
-  // Enrich the curated feed with live stars/descriptions (2–3 requests total, cached 30 min)
   useEffect(() => {
-    fetchRepos(SEED_PROJECTS.map((p) => p.id))
-      .then((liveList) => {
-        const byId = new Map(liveList.map((p) => [p.id.toLowerCase(), p]))
-        setSeed(SEED_PROJECTS.map((p) => mergeLive(p, byId.get(p.id.toLowerCase()))))
+    loadCatalog()
+      .then(setCatalog)
+      .catch(() => {
+        setCatalog(SEED_PROJECTS)
+        setNotice('The full collection didn’t load, so here are our favourites. Refresh to try again.')
       })
-      .catch((e) => e instanceof RateLimitError && setNotice(e.message))
   }, [])
 
-  // Live tabs
-  useEffect(() => {
-    let q: string | null = null
-    let needsHomepage = true
-    if (tab === 'trending') q = LIVE_QUERY.trending()
-    if (tab === 'fresh') q = LIVE_QUERY.fresh()
-    if (tab === 'search' && submitted) {
-      q = `${submitted} in:name,description,topics stars:>10`
-      needsHomepage = false
-    }
-    if (!q) return
-    let cancelled = false
-    setLoading(true)
-    setLive([])
-    searchRepos(q, { needsHomepage })
-      .then((list) => {
-        if (cancelled) return
-        // projects with a live product first
-        setLive(needsHomepage ? list : [...list.filter((p) => p.homepage), ...list.filter((p) => !p.homepage)])
-      })
-      .catch((e) => !cancelled && setNotice(e instanceof RateLimitError ? e.message : 'Could not reach GitHub right now.'))
-      .finally(() => !cancelled && setLoading(false))
-    return () => {
-      cancelled = true
-    }
-  }, [tab, submitted])
+  useEffect(() => setShown(PAGE), [tab, tag, submitted])
+  const asked = useRef('')
+  asked.current = submitted
+  useEffect(() => setWider(null), [submitted])
 
-  const feed = useMemo(() => {
-    if (tab === 'saved') return Object.values(saves)
-    if (tab === 'foryou') {
-      const postIds = new Set(posts.map((p) => p.id.toLowerCase()))
-      const all = [...posts, ...[...seed, ...discover.items].filter((s) => !postIds.has(s.id.toLowerCase()))]
-      return tag ? all.filter((p) => p.tags?.includes(tag)) : all
+  const all = useMemo(() => {
+    if (!catalog) return []
+    if (tab === 'saved') return Object.values(saves).map(freshen)
+    if (tab === 'trending') return trending(catalog)
+    if (tab === 'fresh') return fresh(catalog)
+    if (tab === 'search') {
+      const here = searchCatalog(catalog, submitted)
+      const ids = new Set(here.map((p) => p.id))
+      return [...here, ...(wider ?? []).filter((p) => !ids.has(p.id))]
     }
-    return live
-  }, [tab, tag, posts, seed, saves, live, discover.items])
+    const mine = posts.map(freshen)
+    const ids = new Set(mine.map((p) => p.id.toLowerCase()))
+    const list = [...mine, ...catalog.filter((p) => !ids.has(p.id.toLowerCase()))]
+    return tag ? list.filter((p) => p.tags?.includes(tag)) : list
+  }, [tab, tag, posts, saves, catalog, submitted, wider])
+  const feed = useMemo(() => all.slice(0, shown), [all, shown])
+  const more = shown < all.length
 
-  /* ---------- endless scroll on "For you" ---------- */
-  const autoLoads = useRef(0)
+  const searchGitHub = useCallback(() => {
+    setSearching(true)
+    searchRepos(`${submitted} in:name,description,topics stars:>10`)
+      .then((l) => submitted === asked.current && setWider([...l.filter((p) => p.homepage), ...l.filter((p) => !p.homepage)].map((p) => inCatalog(p.id) ?? p)))
+      .catch((e) => setNotice(e instanceof RateLimitError ? e.message : 'Could not reach GitHub right now.'))
+      .finally(() => setSearching(false))
+  }, [submitted])
+
+  /* ---------- hang more as you scroll ---------- */
   useEffect(() => {
     const el = sentinel.current
-    if (!el || tab !== 'foryou') return
-    const io = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting) {
-          autoLoads.current = 0
-          discover.loadMore()
-        }
-      },
-      { rootMargin: '1400px' },
-    )
+    if (!el || !more) return
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setShown((n) => n + PAGE), { rootMargin: '1400px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [tab, discover.loadMore])
-
-  // if a load didn't push the bottom off-screen (e.g. a narrow chip filter), keep going a few times
-  useEffect(() => {
-    const el = sentinel.current
-    if (!el || tab !== 'foryou' || discover.loading || discover.error || discover.done) return
-    if (el.getBoundingClientRect().top < innerHeight + 1400 && autoLoads.current < 4) {
-      autoLoads.current++
-      discover.loadMore()
-    }
-  }, [discover.items, discover.loading, discover.error, discover.done, tab, discover.loadMore])
+  }, [more, shown])
 
   const columns = useMemo(() => {
     const out: Project[][] = Array.from({ length: cols }, () => [])
@@ -167,11 +142,13 @@ export default function App() {
   }, [feed, cols])
 
   /* ---------- deep links: #/p/owner/name ---------- */
-  const known = useMemo(() => {
-    const m = new Map<string, Project>()
-    for (const p of [...discover.items, ...live, ...seed, ...Object.values(saves), ...posts]) m.set(p.id.toLowerCase(), p)
-    return m
-  }, [live, seed, saves, posts, discover.items])
+  const find = useCallback(
+    (id: string) => {
+      const mine = [...posts, ...Object.values(saves)].find((p) => p.id.toLowerCase() === id.toLowerCase())
+      return mine ? freshen(mine) : inCatalog(id)
+    },
+    [posts, saves],
+  )
 
   const openProject = useCallback((p: Project, t: SheetTab = 'about') => {
     setOpen(p)
@@ -192,27 +169,26 @@ export default function App() {
     setMuseum(false)
     history.replaceState(null, '', '#/')
   }, [])
-  const loadExhibit = useCallback(async (kind: 'trending' | 'fresh') => {
-    const list = await searchRepos(LIVE_QUERY[kind](), { needsHomepage: true })
-    return list.filter(looksLikeProduct).map((p) => ({ ...p, tags: inferTags(p) }))
-  }, [])
+  const curated = useMemo(() => (catalog ?? []).filter((p) => p.pick), [catalog])
+  const loadExhibit = useCallback(async (kind: 'trending' | 'fresh') => (kind === 'trending' ? trending : fresh)(catalog ?? []), [catalog])
 
   useEffect(() => {
+    if (!catalog) return
     const fromHash = () => {
       if (location.hash === '#/museum') return setMuseum(true)
       const m = location.hash.match(/^#\/p\/([^/]+\/[^/]+)$/)
       if (!m) return
       const id = decodeURIComponent(m[1])
-      const k = known.get(id.toLowerCase())
+      const k = find(id)
       if (k) setOpen(k)
-      else getRepo(id).then(setOpen).catch(() => setNotice(`Couldn't load ${id}`))
+      else getRepo(id).then(setOpen).catch((e) => setNotice(e instanceof RateLimitError ? e.message : `Couldn't load ${id}`))
     }
     fromHash()
     window.addEventListener('hashchange', fromHash)
     return () => window.removeEventListener('hashchange', fromHash)
-    // only on first load + hash changes
+    // when the collection arrives, then on hash changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [catalog])
 
   return (
     <>
@@ -282,35 +258,26 @@ export default function App() {
         ))}
       </main>
 
-      {tab === 'foryou' && (
-        <div className="feed-foot" ref={sentinel}>
-          {discover.loading ? (
-            <span className="muted">Finding more projects…</span>
-          ) : discover.error ? (
-            <>
-              <span className="muted">{discover.error}</span>
-              <button className="btn sm" onClick={() => discover.loadMore()}>Try again</button>
-            </>
-          ) : discover.done ? (
-            <span className="muted">You've seen everything we found. Check back tomorrow.</span>
-          ) : (
-            <button className="btn sm" onClick={() => discover.loadMore()}>Load more</button>
-          )}
-        </div>
-      )}
-
-      {loading && <p className="empty">Finding projects…</p>}
-      {!loading && feed.length === 0 && (
-        <p className="empty">
-          {tab === 'saved' ? 'Nothing saved yet — tap the bookmark on a project to keep it here.' : 'No projects here yet.'}
-        </p>
-      )}
+      <div className="feed-foot" ref={sentinel}>
+        {!catalog ? (
+          <span className="muted">Hanging the pictures…</span>
+        ) : tab === 'search' ? (
+          <>
+            {all.length === 0 && <span className="muted">Nothing in our collection for “{submitted}”{wider ? ', or on GitHub' : ''}.</span>}
+            {!wider && <button className="btn" onClick={searchGitHub} disabled={searching}>{searching ? 'Searching GitHub…' : 'Search all of GitHub'}</button>}
+          </>
+        ) : all.length === 0 ? (
+          <span className="muted">{tab === 'saved' ? 'Nothing saved yet. Tap the bookmark on a project to keep it here.' : 'No projects here yet.'}</span>
+        ) : (
+          !more && tab !== 'saved' && <span className="muted">That’s all {all.length}. New ones are hung every few hours.</span>
+        )}
+      </div>
 
       </div>
 
-      {museum && (
+      {museum && catalog && (
         <Suspense fallback={<div className="museum-wait">Opening the museum…</div>}>
-          <Museum curated={seed} pool={discover.items} loadLive={loadExhibit} covered={!!open} onOpen={openProject} onClose={leaveMuseum} />
+          <Museum curated={curated} pool={catalog} loadLive={loadExhibit} covered={!!open} onOpen={openProject} onClose={leaveMuseum} />
         </Suspense>
       )}
       {open && <ProjectSheet key={open.id + openTab} p={open} onClose={close} initialTab={openTab} />}
@@ -321,7 +288,7 @@ export default function App() {
             setComposing(false)
             setTab('foryou')
             setTag(null)
-            openProject(p)
+            openProject(freshen(p))
           }}
         />
       )}
