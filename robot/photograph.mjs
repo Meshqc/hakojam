@@ -20,7 +20,7 @@ const isPrivate = (ip) =>
   net.isIPv6(ip)
     ? /^(::1?$|f[cd]|fe[89ab]|::ffff:)/i.test(ip)
     : /^(0|10|127)\.|^169\.254\.|^168\.63\.129\.16$|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|^(22[4-9]|2[3-5]\d)\./.test(ip)
-async function isPublic(url) {
+export async function isPublic(url) {
   try {
     const u = new URL(url)
     if (!/^https?:$/.test(u.protocol) || (u.port && !['80', '443'].includes(u.port))) return false

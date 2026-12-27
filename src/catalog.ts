@@ -64,10 +64,11 @@ export function searchCatalog(all: Project[], q: string): Project[] {
     const text = `${p.owner} ${p.pitch ?? ''} ${p.description}`.toLowerCase()
     let score = 0
     for (const w of words) {
-      const s = (name === w ? 12 : name.includes(w) ? 6 : 0) + (topics.includes(w) ? 3 : 0) + (text.includes(w) ? 2 : 0)
+      const s = (name.includes(w) ? 6 : 0) + (topics.includes(w) ? 3 : 0) + (text.includes(w) ? 2 : 0)
       if (!s) { score = 0; break }
       score += s
     }
+    if (name.replace(/[-_.]/g, ' ') === words.join(' ').replace(/[-_.]/g, ' ')) score += 6 // exactly what was typed
     if (score) hits.push([score + Math.log10((p.stars ?? 0) + 1) / 2, p])
   }
   return hits.sort((a, b) => b[0] - a[0]).map(([, p]) => p)

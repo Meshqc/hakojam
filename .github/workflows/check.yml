@@ -1,6 +1,6 @@
 name: Check pull request
 
-# main requires this check, on a branch that is up to date with main.
+# main requires this job, on a branch that is up to date with main. Add new checks as steps here, so they are required too.
 on:
   pull_request:
     branches: [main]
@@ -11,6 +11,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,4 +19,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - name: Types and build
+        run: npm run build
+      - name: Site and robot rules
+        run: npm test
+      - name: The built site in Chrome
+        run: npm run test:browser
+      - name: Robot and workflow files
+        run: node --check robot/run.mjs && bash -n robot/fetch-catalog.sh
+      - name: Workflow mistakes
+        uses: docker://rhysd/actionlint:1.7.7
+        with:
+          args: -color
