@@ -1,8 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fresh, inCatalog, loadCatalog, searchCatalog, trending } from './catalog'
+import { allIssues, fresh, inCatalog, isFree, loadCatalog, openTasks, searchCatalog, trending } from './catalog'
 import { Card } from './components/Card'
 import { Composer } from './components/Composer'
 import { Garden, type Sky } from './components/Garden'
+import { LendAHand } from './components/LendAHand'
 import { Chevron, Plus, Search } from './components/Icons'
 import { ProjectSheet } from './components/ProjectSheet'
 import { RateLimitError, getRepo, searchRepos } from './github'
@@ -17,20 +18,22 @@ const Museum = lazy(() => import('./components/Museum'))
 /** Cards hung at a time as you scroll. */
 const PAGE = 40
 
-type Tab = 'foryou' | 'trending' | 'fresh' | 'saved' | 'search'
+type Tab = 'foryou' | 'trending' | 'fresh' | 'hand' | 'saved' | 'search'
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'foryou', label: 'For you' },
   { key: 'trending', label: 'Trending' },
   { key: 'fresh', label: 'Fresh this week' },
+  { key: 'hand', label: 'Lend a hand' },
   { key: 'saved', label: 'Saved' },
 ]
 
 /** Every tab has its own time of day, like the museum's collections. */
 const SCENES: Record<Tab, { sky: Sky; title: string }> = {
-  foryou: { sky: 'afternoon', title: 'See what GitHub projects actually do' },
+  foryou: { sky: 'afternoon', title: 'See what people are building' },
   trending: { sky: 'dusk', title: 'What everyone is starring right now' },
   fresh: { sky: 'morning', title: 'Brand new this week' },
+  hand: { sky: 'morning', title: 'Someone here could use your help' },
   saved: { sky: 'night', title: 'The ones you wanted to keep' },
   search: { sky: 'afternoon', title: '' },
 }
@@ -101,7 +104,7 @@ export default function App() {
   useEffect(() => setWider(null), [submitted])
 
   const all = useMemo(() => {
-    if (!catalog) return []
+    if (!catalog || tab === 'hand') return []
     if (tab === 'saved') return Object.values(saves).map(freshen)
     if (tab === 'trending') return trending(catalog)
     if (tab === 'fresh') return fresh(catalog)
@@ -158,8 +161,8 @@ export default function App() {
 
   const close = useCallback(() => {
     setOpen(null)
-    history.replaceState(null, '', museum ? '#/museum' : '#/')
-  }, [museum])
+    history.replaceState(null, '', museum ? '#/museum' : tab === 'hand' ? '#/help' : '#/')
+  }, [museum, tab])
 
   const enterMuseum = useCallback(() => {
     setMuseum(true)
@@ -167,15 +170,30 @@ export default function App() {
   }, [])
   const leaveMuseum = useCallback(() => {
     setMuseum(false)
-    history.replaceState(null, '', '#/')
-  }, [])
+    history.replaceState(null, '', tab === 'hand' ? '#/help' : '#/')
+  }, [tab])
+  // on a phone the tabs overflow: bring the chosen one fully into view
+  const tabBar = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const bar = tabBar.current, on = bar?.querySelector<HTMLElement>('.on')
+    if (bar && on) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' })
+  }, [tab])
+  const pick = (t: Tab) => {
+    setTab(t)
+    history.replaceState(null, '', t === 'hand' ? '#/help' : '#/')
+  }
   const curated = useMemo(() => (catalog ?? []).filter((p) => p.pick), [catalog])
-  const loadExhibit = useCallback(async (kind: 'trending' | 'fresh') => (kind === 'trending' ? trending : fresh)(catalog ?? []), [catalog])
+  const loadExhibit = useCallback(async (kind: 'trending' | 'fresh' | 'help') => {
+    const all = catalog ?? []
+    if (kind !== 'help') return (kind === 'trending' ? trending : fresh)(all)
+    return [...new Set(openTasks(all, await allIssues()).filter((t) => isFree(t.issue)).map((t) => t.p))]
+  }, [catalog])
 
   useEffect(() => {
     if (!catalog) return
     const fromHash = () => {
       if (location.hash === '#/museum') return setMuseum(true)
+      if (location.hash === '#/help') return setTab('hand')
       const m = location.hash.match(/^#\/p\/([^/]+\/[^/]+)$/)
       if (!m) return
       const id = decodeURIComponent(m[1])
@@ -193,9 +211,9 @@ export default function App() {
   return (
     <>
       <header className={'topbar' + (scrolled ? ' solid' : '')}>
-        <button className="brand" onClick={() => { setTab('foryou'); setTag(null); scrollTo({ top: 0 }) }}>
+        <button className="brand" onClick={() => { pick('foryou'); setTag(null); scrollTo({ top: 0 }) }}>
           <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
-          <span className="wordmark">meshfeed</span>
+          <span className="wordmark">HakoJam</span>
         </button>
         <form
           className="search"
@@ -203,7 +221,7 @@ export default function App() {
             e.preventDefault()
             if (!query.trim()) return
             setSubmitted(query.trim())
-            setTab('search')
+            pick('search')
           }}
         >
           <Search size={16} />
@@ -222,9 +240,9 @@ export default function App() {
       </Garden>
 
       <div className="wall">
-      <nav className="tabs" aria-label="Collections">
+      <nav className="tabs" aria-label="Collections" ref={tabBar}>
         {TABS.map((t) => (
-          <button key={t.key} className={'tab' + (tab === t.key ? ' on' : '')} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
+          <button key={t.key} className={'tab' + (tab === t.key ? ' on' : '')} aria-pressed={tab === t.key} onClick={() => pick(t.key)}>
             {t.label}
             {t.key === 'saved' && Object.keys(saves).length > 0 && <span className="count">{Object.keys(saves).length}</span>}
           </button>
@@ -248,7 +266,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="feed">
+      {tab === 'hand' ? catalog && <main><LendAHand catalog={catalog} onOpen={openProject} /></main> : <main className="feed">
         {columns.map((col, i) => (
           <div className="feed-col" key={i}>
             {col.map((p) => (
@@ -256,12 +274,12 @@ export default function App() {
             ))}
           </div>
         ))}
-      </main>
+      </main>}
 
       <div className="feed-foot" ref={sentinel}>
         {!catalog ? (
           <span className="muted">Hanging the pictures…</span>
-        ) : tab === 'search' ? (
+        ) : tab === 'hand' ? null : tab === 'search' ? (
           <>
             {all.length === 0 && <span className="muted">Nothing in our collection for “{submitted}”{wider ? ', or on GitHub' : ''}.</span>}
             {!wider && <button className="btn" onClick={searchGitHub} disabled={searching}>{searching ? 'Searching GitHub…' : 'Search all of GitHub'}</button>}

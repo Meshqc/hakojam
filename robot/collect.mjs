@@ -3,11 +3,11 @@ import { NOT_FOR_THE_WALL, fromApi, inferTags, looksLikeProduct } from '../src/g
 import { SEED_PROJECTS } from '../src/seed.ts'
 
 const TOKEN = process.env.GITHUB_TOKEN
-const HEADERS = { Accept: 'application/vnd.github+json', 'User-Agent': 'meshfeed-robot', ...(TOKEN && { Authorization: `Bearer ${TOKEN}` }) }
+const HEADERS = { Accept: 'application/vnd.github+json', 'User-Agent': 'hakojam-robot', ...(TOKEN && { Authorization: `Bearer ${TOKEN}` }) }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const ago = (days) => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10)
 
-/** [search, pages of 100]. Mixed round-robin, so the feed alternates between famous, rising and brand new. */
+/** [search, pages of 100, sort]. Mixed round-robin, so the feed alternates between famous, rising and brand new. */
 const STREAMS = [
   [`stars:>4000 pushed:>${ago(60)}`, 6],
   [`created:>${ago(45)} stars:>150`, 3],
@@ -24,10 +24,13 @@ const STREAMS = [
   [`topic:music stars:>200`, 2],
   [`topic:visualization stars:>300`, 2],
   [`topic:3d stars:>200`, 2],
+  // small projects asking for help: they get their own share of the wall
+  [`good-first-issues:>2 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated'],
+  [`help-wanted-issues:>1 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated'],
 ]
 
-async function search(q, page) {
-  const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(q + ' archived:false')}&sort=stars&order=desc&per_page=100&page=${page}`
+async function search(q, page, sort = 'stars') {
+  const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(q + ' archived:false')}&sort=${sort}&order=desc&per_page=100&page=${page}`
   for (let tries = 0; tries < 4; tries++) {
     const r = await fetch(url, { headers: HEADERS })
     if (r.ok) return (await r.json()).items
@@ -45,11 +48,11 @@ const worthALook = (p) => looksLikeProduct(p.homepage ? p : { ...p, homepage: 'h
 /** `hung` are projects already on the wall: they are looked up again even if today's searches missed them. */
 export async function collect(limit, hung = []) {
   const streams = await Promise.all(
-    STREAMS.map(async ([q, pages], i) => {
+    STREAMS.map(async ([q, pages, sort], i) => {
       await sleep(i * 150)
       const out = []
       for (let n = 1; n <= pages; n++) {
-        const items = await search(q, n)
+        const items = await search(q, n, sort)
         out.push(...items)
         if (items.length < 100) break
       }
@@ -81,7 +84,7 @@ async function refresh(list, seeds, found) {
     const query = `{${part.map((p, k) => `r${k}: repository(owner:${JSON.stringify(p.owner)}, name:${JSON.stringify(p.name)}){...R}`).join('\n')}}
       fragment R on Repository { nameWithOwner name owner{login avatarUrl} description homepageUrl isArchived stargazerCount forkCount createdAt pushedAt
         primaryLanguage{name} licenseInfo{spdxId} repositoryTopics(first:12){nodes{topic{name}}}
-        issues(first:6, states:OPEN, labels:["good first issue","help wanted"], orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title url createdAt comments{totalCount} labels(first:3){nodes{name}}}} }`
+        issues(first:6, states:OPEN, labels:["good first issue","help wanted"], orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title url createdAt comments{totalCount} labels(first:3){nodes{name}} assignees{totalCount} closedByPullRequestsReferences(first:1){totalCount}}} }`
     let data, errors
     for (let tries = 0; tries < 3 && !data; tries++) {
       const r = await fetch('https://api.github.com/graphql', { method: 'POST', headers: HEADERS, body: JSON.stringify({ query }) }).catch(() => null)
@@ -107,6 +110,7 @@ async function refresh(list, seeds, found) {
       if (r.issues.nodes.length)
         issues[now.id] = r.issues.nodes.map((n) => ({
           number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, comments: n.comments.totalCount, labels: n.labels.nodes.map((l) => l.name),
+          ...(n.assignees?.totalCount && { taken: true }), ...(n.closedByPullRequestsReferences?.totalCount && { prs: n.closedByPullRequestsReferences.totalCount }),
         }))
     })
   }

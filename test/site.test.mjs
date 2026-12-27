@@ -36,6 +36,18 @@ test('Trending and Fresh go by age, most stars first', () => {
   assert.deepEqual(catalog.fresh(all).map((p) => p.id), ['c/new', 'd/quiet'])
 })
 
+test('open tasks: newest first, old ones left out, no project hogs the top', () => {
+  const issue = (number, days, more = {}) => ({ number, title: `t${number}`, url: '', labels: [], comments: 0, createdAt: daysAgo(days), ...more })
+  const all = [project('a/busy'), project('b/calm'), project('c/none')]
+  const tasks = catalog.openTasks(all, { 'a/busy': [issue(1, 1), issue(2, 2), issue(3, 3)], 'b/calm': [issue(4, 10), issue(5, 500)], 'x/unknown': [issue(6, 1)] })
+  assert.deepEqual(tasks.map((t) => t.issue.number), [1, 4, 2, 3])
+  assert.equal(catalog.isFree(issue(1, 1)), true)
+  assert.equal(catalog.isFree(issue(1, 1, { prs: 2 })), false)
+  assert.equal(catalog.isFree(issue(1, 1, { taken: true })), false)
+  assert.equal(catalog.isForBeginners(issue(1, 1, { labels: ['Good First Issue'] })), true)
+  assert.equal(catalog.isForBeginners(issue(1, 1, { labels: ['help wanted'] })), false)
+})
+
 test('README pictures: screenshots stay, badges and logos go', () => {
   const md = '![b](https://img.shields.io/x.png) ![logo](logo.png) ![s](./docs/screenshot.png) <img src="https://github.com/a/b/blob/main/demo.gif">'
   const imgs = github.readmeImages(md, 'a/b')

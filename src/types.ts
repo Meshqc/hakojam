@@ -15,7 +15,7 @@ export type Project = {
   language?: string
   license?: string
   topics: string[]
-  /** Meshfeed categories (chips) */
+  /** HakoJam categories (chips) */
   tags?: string[]
   pushedAt?: string
   /** Cover chosen when posted (otherwise auto-picked from README / GitHub card) */
@@ -34,6 +34,10 @@ export type Project = {
 export type Comment = { id: string; author: string; text: string; at: string }
 
 export type Issue = {
+  /** Someone is assigned to it */
+  taken?: boolean
+  /** Pull requests already open for it */
+  prs?: number
   number: number
   title: string
   url: string

@@ -9,7 +9,7 @@ import { collect } from '../robot/collect.mjs'
 import { isPublic, photograph } from '../robot/photograph.mjs'
 
 const realFetch = globalThis.fetch
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'meshfeed-'))
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hakojam-'))
 after(() => { globalThis.fetch = realFetch; fs.rmSync(tmp, { recursive: true, force: true }) })
 
 test('private addresses are never opened', async () => {
@@ -22,7 +22,7 @@ test('a project GitHub could not look up stays; one that is gone or archived lea
   const node = (owner, name, more) => ({
     nameWithOwner: `${owner}/${name}`, name, owner: { login: owner, avatarUrl: 'https://avatars.githubusercontent.com/u/42?v=4' }, description: 'A tool', homepageUrl: 'https://example.com',
     isArchived: false, stargazerCount: 7, forkCount: 1, createdAt: '2026-01-01T00:00:00Z', pushedAt: '2026-01-02T00:00:00Z', repositoryTopics: { nodes: [] },
-    issues: { nodes: [{ number: 1, title: 'Easy one', url: 'https://github.com/x/y/issues/1', createdAt: '2026-01-01T00:00:00Z', comments: { totalCount: 0 }, labels: { nodes: [{ name: 'good first issue' }] } }] }, ...more,
+    issues: { nodes: [{ number: 1, title: 'Easy one', url: 'https://github.com/x/y/issues/1', createdAt: '2026-01-01T00:00:00Z', comments: { totalCount: 0 }, labels: { nodes: [{ name: 'good first issue' }] }, assignees: { totalCount: 1 }, closedByPullRequestsReferences: { totalCount: 3 } }] }, ...more,
   })
   globalThis.fetch = async (url, init) => {
     if (String(url).includes('/search/')) return Response.json({ items: [] })
@@ -40,7 +40,8 @@ test('a project GitHub could not look up stays; one that is gone or archived lea
   const fine = projects.find((p) => p.name === 'fine')
   assert.equal(fine.face, 42)
   assert.equal(fine.seenAt, '2026-01-01', 'not in today’s searches, so its clock keeps running')
-  assert.equal(issues['hung/fine'][0].title, 'Easy one')
+  const [easy] = issues['hung/fine']
+  assert.deepEqual([easy.title, easy.taken, easy.prs], ['Easy one', true, 3])
   assert.ok(projects.filter((p) => p.pick).length > 20, 'favourites are always included')
 })
 

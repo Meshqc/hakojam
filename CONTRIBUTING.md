@@ -1,4 +1,4 @@
-# Contributing to Meshfeed
+# Contributing to HakoJam
 
 **Update your code to the latest `main` before you add changes.** GitHub enforces this: a pull
 request can't be merged while its branch is behind `main`.

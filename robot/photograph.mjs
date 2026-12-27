@@ -1,4 +1,4 @@
-// Opens a project's product in a real browser, takes its pictures, and checks whether it runs inside Meshfeed's frame.
+// Opens a project's product in a real browser, takes its pictures, and checks whether it runs inside HakoJam's frame.
 import dns from 'node:dns/promises'
 import fs from 'node:fs'
 import path from 'node:path'
