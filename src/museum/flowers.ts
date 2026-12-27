@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { GLSL, SOFT_EDGE, U, pathD } from './shading'
+import { GLSL, SOFT_EDGE, U, mainD, sideD } from './shading'
 
 /* Twelve kinds of meadow flower, painted once onto one sheet, then planted by the hundred in a single draw. */
 
@@ -147,18 +147,20 @@ type Circle = { x: number; z: number; r: number }
 
 export function flowers(count: number, blocked: Circle[], r: () => number) {
   const d: number[] = [], s: number[] = []
-  const free = (x: number, z: number) => pathD(x, z) > 0.45 && Math.hypot(x, z) < 56 && !blocked.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + 0.2)
+  const free = (x: number, z: number) => mainD(x, z) > 0.45 && Math.hypot(x, z) < 56 && !blocked.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + 0.2)
   for (let guard = 0; d.length < count * 4 && guard < count * 4; guard++) {
     // drifts of one kind with a few guests; half of them hug the path, where you walk
     const a = r() * TAU, R = Math.sqrt(r()) * 55, cx = Math.sin(a) * R, cz = Math.cos(a) * R
-    if (guard % 2 && pathD(cx, cz) > 3.2) continue
+    if (guard % 2 && mainD(cx, cz) > 3.2) continue
     const kind = Math.floor(r() * KINDS.length), guest = Math.floor(r() * KINDS.length), n = 6 + Math.floor(r() * 9), wide = 1.1 + r() * 1.7
     for (let i = 0; i < n; i++) {
       const b = r() * TAU, q = Math.sqrt(r()) * wide, x = cx + Math.cos(b) * q, z = cz + Math.sin(b) * q
       if (!free(x, z)) continue
       const k = r() < 0.2 ? guest : kind
-      d.push(x, z, r(), k)
-      s.push(KINDS[k].size * (0.78 + r() * 0.4), r() < 0.5 ? -1 : 1)
+      const one = [x, z, r(), k], look = [KINDS[k].size * (0.78 + r() * 0.4), r() < 0.5 ? -1 : 1]
+      if (sideD(x, z) < 0.45) continue // the path to the cottage
+      d.push(...one)
+      s.push(...look)
     }
   }
   const g = new THREE.InstancedBufferGeometry()

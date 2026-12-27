@@ -153,7 +153,7 @@ export function resolveUrl(u: string, id: string, kind: 'raw' | 'blob'): string 
 }
 
 const NOT_A_SCREENSHOT =
-  /shields\.io|badge|badgen|\/workflows\/|travis-ci|codecov|coveralls|circleci|opencollective|sponsor|discord|twitter\.com|star-history|contrib\.rocks|readme-stats|vercel\.com\/button|deploy|producthunt|trendshift|repobeats|\.svg(\?|#|$)|emoji|gitpod|codespaces|howtostar|star-?us|give.?a.?star|stargazers|follow/i
+  /shields\.io|europe\.png|testmu|badge|badgen|\/workflows\/|travis-ci|codecov|coveralls|circleci|opencollective|sponsor|discord|twitter\.com|star-history|contrib\.rocks|readme-stats|vercel\.com\/button|deploy|producthunt|trendshift|repobeats|\.svg(\?|#|$)|emoji|gitpod|codespaces|howtostar|star-?us|give.?a.?star|stargazers|follow/i
 
 /** All images in a README that look like real screenshots/demos (badges and logos filtered out). */
 export function readmeImages(md: string, id: string): string[] {
@@ -208,7 +208,7 @@ export function parseRepoRef(input: string): string | null {
 
 /* ---------- what belongs in the feed (used by the robot) ---------- */
 
-const NOT_A_PRODUCT = /awesome|interview|roadmap|cheat-?sheet|tutorial|course|\bbooks?\b|leetcode|algorithms|public-apis|system-design|resources|curated|learn|guide|docs$|examples?$|dotfiles|homework|papers/i
+const NOT_A_PRODUCT = /awesome|interview|roadmap|cheat-?sheet|tutorial|course|\bbooks?\b|leetcode|algorithms|public-apis|system-design|resources|curated|curriculum|introduction-to|\blearn\b|guide|for-beginners|\blessons\b|教程|docs$|examples?$|dotfiles|homework|papers/i
 
 /** Adult-image tools and pirated-software bait are common in "new and rising" searches. */
 export const NOT_FOR_THE_WALL = /nsfw|uncensored|undress|nudif|deep-?fake|porn|hentai|\bcrack(ed)?\b|keygen|license-key|activator|\baimbot\b/i
@@ -218,7 +218,7 @@ export function looksLikeProduct(p: Project): boolean {
   if (!p.homepage) return false
   if (NOT_FOR_THE_WALL.test([p.name.replace(/_/g, '-'), p.description, ...p.topics].join(' '))) return false
   if (NOT_A_PRODUCT.test(p.name) || NOT_A_PRODUCT.test(p.description.slice(0, 80))) return false
-  return !p.topics.some((t) => /awesome|interview|tutorial|education|roadmap|books|course/.test(t))
+  return !p.topics.some((t) => /awesome|interview|tutorial|roadmap|books|course/.test(t))
 }
 
 const TAG_RULES: [string, RegExp][] = [

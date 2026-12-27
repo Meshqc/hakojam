@@ -1,38 +1,36 @@
-// Finds projects worth hanging: a few dozen GitHub searches, then one GraphQL pass for fresh numbers and beginner issues.
+// Finds projects worth hanging: about 300 GitHub searches (some ten minutes), then one GraphQL pass for fresh numbers and beginner issues.
 import { NOT_FOR_THE_WALL, fromApi, inferTags, looksLikeProduct } from '../src/github.ts'
+import { HIDDEN } from '../src/goals.ts'
 import { SEED_PROJECTS } from '../src/seed.ts'
+import { CATEGORIES, placesFor } from '../src/topics.ts'
 
 const TOKEN = process.env.GITHUB_TOKEN
 const HEADERS = { Accept: 'application/vnd.github+json', 'User-Agent': 'hakojam-robot', ...(TOKEN && { Authorization: `Bearer ${TOKEN}` }) }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const ago = (days) => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10)
 
-/** [search, pages of 100, sort]. Mixed round-robin, so the feed alternates between famous, rising and brand new. */
+/** How well known a project is. Every topic is searched at each level, or the famous ones would take every place. */
+const LEVELS = ['>5000', '1000..5000', '200..999']
+
+/** Each stream is a list of [search, pages of 100, sort]; the wall takes one project from each stream in turn, so no category
+ * and no level crowds out the others. Nobody picks projects by hand, and it doesn't matter when they were made. */
 const STREAMS = [
-  [`stars:>4000 pushed:>${ago(60)}`, 6],
-  [`created:>${ago(45)} stars:>150`, 3],
-  [`stars:700..4000 pushed:>${ago(30)}`, 4],
-  [`created:>${ago(10)} stars:>20`, 3],
-  [`created:>${ago(365)} stars:>300`, 5],
-  [`topic:self-hosted stars:>300`, 4],
-  [`topic:ai stars:>300 pushed:>${ago(60)}`, 4],
-  [`topic:nextjs stars:>300 pushed:>${ago(90)}`, 3],
-  [`topic:game stars:>200`, 3],
-  [`topic:macos stars:>300`, 3],
-  [`topic:design stars:>200`, 3],
-  [`topic:productivity stars:>200`, 3],
-  [`topic:music stars:>200`, 2],
-  [`topic:visualization stars:>300`, 2],
-  [`topic:3d stars:>200`, 2],
+  ...LEVELS.flatMap((level) => CATEGORIES.map((c) => ({
+    category: c.name, searches: c.topics.map((t) => [`topic:${t.tags[0]} stars:${level}`, 1]),
+  }))),
   // small projects asking for help: they get their own share of the wall (see `keep` in collect)
-  [`good-first-issues:>2 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated'],
-  [`help-wanted-issues:>1 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated'],
+  { asks: true, searches: [[`good-first-issues:>2 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated']] },
+  { asks: true, searches: [[`help-wanted-issues:>1 stars:50..1000 pushed:>${ago(30)}`, 3, 'updated']] },
 ]
 
+/** When GitHub says we've used up this minute's searches, everyone waits for the next one. */
+let pausedUntil = 0
 async function search(q, page, sort = 'stars') {
   const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(q + ' archived:false')}&sort=${sort}&order=desc&per_page=100&page=${page}`
-  for (let tries = 0; tries < 4; tries++) {
+  for (let tries = 0; tries < 6; tries++) {
+    while (Date.now() < pausedUntil) await sleep(pausedUntil - Date.now())
     const r = await fetch(url, { headers: HEADERS })
+    if (r.headers.get('x-ratelimit-remaining') === '0') pausedUntil = Math.min(Number(r.headers.get('x-ratelimit-reset')) * 1000 + 1000, Date.now() + 70_000)
     if (r.ok) return (await r.json()).items
     if (r.status >= 500) { await sleep(5000); continue }
     if (r.status !== 403 && r.status !== 429) throw new Error(`GitHub search ${r.status}: ${q}`)
@@ -45,26 +43,32 @@ async function search(q, page, sort = 'stars') {
 const ASKS = /good.?first|help.?wanted|first.?timer|beginner|easy|starter/i
 
 /** Without a website it can still hang if its README has a picture; the photographer decides that. */
-const worthALook = (p) => looksLikeProduct(p.homepage ? p : { ...p, homepage: 'https://none.example' })
+const worthALook = (p) => !HIDDEN.has(p.id) && looksLikeProduct(p.homepage ? p : { ...p, homepage: 'https://none.example' })
 
 /** `hung` are projects already on the wall: they are looked up again even if today's searches missed them.
  * `asking` are the ids of those with a recent open task. */
 export async function collect(limit, hung = [], asking = new Set()) {
-  const streams = await Promise.all(
-    STREAMS.map(async ([q, pages, sort], i) => {
-      await sleep(i * 150)
-      const out = []
-      for (let n = 1; n <= pages; n++) {
-        const items = await search(q, n, sort)
-        out.push(...items)
+  const jobs = STREAMS.flatMap((s) => (s.found = s.searches.map(() => [])) && s.searches.map((_, n) => [s, n]))
+  const searcher = async () => {
+    for (let job; (job = jobs.shift()); ) {
+      const [s, n] = job, [q, pages, sort] = s.searches[n]
+      for (let page = 1; page <= pages; page++) {
+        const items = await search(q, page, sort)
+        s.found[n].push(...items.map((r) => ({ ...fromApi(r), createdAt: r.created_at })))
         if (items.length < 100) break
       }
-      return out.map((r) => ({ ...fromApi(r), createdAt: r.created_at }))
-    }),
-  )
+    }
+  }
+  await Promise.all([searcher(), searcher(), searcher(), searcher()])
+  // within a category its topics take turns, and a project has to really belong there, not just carry the label
+  const streams = STREAMS.map(({ category, found }) => {
+    const all = []
+    for (let i = 0; found.some((l) => i < l.length); i++) all.push(...found.flatMap((l) => l[i] ?? []))
+    return category ? all.filter((p) => placesFor(p).some((x) => x.category === category)) : all
+  })
   // "recently updated" changes by the hour, so small projects already hung go first in their share while they still ask for help
   const keep = hung.filter((p) => asking.has(p.id) && p.stars < 1000 && p.pushedAt > ago(30))
-  const share = STREAMS.flatMap(([, , sort], i) => (sort === 'updated' ? [i] : []))
+  const share = STREAMS.flatMap(({ asks }, i) => (asks ? [i] : []))
   share.forEach((s, n) => { streams[s] = [...keep.filter((_, k) => k % share.length === n), ...streams[s]] })
   const seeds = new Map(SEED_PROJECTS.map((p) => [p.id.toLowerCase(), p]))
   const list = new Map(seeds)
@@ -112,7 +116,7 @@ async function refresh(list, seeds, found) {
       const seed = seeds.get(p.id.toLowerCase())
       const now = { ...fresh, seenAt, createdAt: r.createdAt, tags: seed?.tags ?? inferTags(fresh) }
       if (seed) Object.assign(now, { pitch: seed.pitch, homepage: seed.homepage, pick: true })
-      else if (NOT_FOR_THE_WALL.test([now.name, now.description, ...now.topics].join(' '))) return
+      else if (HIDDEN.has(now.id) || NOT_FOR_THE_WALL.test([now.name, now.description, ...now.topics].join(' '))) return
       out.push(now)
       if (r.issues.nodes.length)
         issues[now.id] = r.issues.nodes.map((n) => ({

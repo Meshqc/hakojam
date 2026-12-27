@@ -1,98 +1,53 @@
-import { useEffect, useRef, useState } from 'react'
-import { picture } from '../catalog'
-import { avatar, getCover, ogImage, peekCover } from '../github'
+import { avatar } from '../github'
 import { useSocial } from '../social'
 import type { Project } from '../types'
-import { compact, hostOf } from '../util'
-import { Chat, Heart, Star } from './Icons'
-
-/** Cover = the project's own cover if posted with one, else the robot's picture, else the first real screenshot in its README, else GitHub's card. */
-function useCover(p: Project) {
-  const ref = useRef<HTMLDivElement>(null)
-  const initial = p.cover ?? picture(p, 'card') ?? peekCover(p.id)
-  const [src, setSrc] = useState<string | null | undefined>(initial === null ? ogImage(p.id) : initial)
-
-  useEffect(() => {
-    if (src !== undefined) return
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver(
-      ([e]) => {
-        if (!e.isIntersecting) return
-        io.disconnect()
-        getCover(p.id)
-          .then((c) => setSrc(c ?? ogImage(p.id)))
-          .catch(() => setSrc(ogImage(p.id)))
-      },
-      { rootMargin: '600px' },
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [p.id, src])
-
-  return { ref, src, fallback: () => setSrc((s) => (s === ogImage(p.id) ? s : ogImage(p.id))) }
-}
+import { briefPitch, compact } from '../util'
+import { Cover } from './Cover'
+import { Bookmark, Heart, Star } from './Icons'
 
 export function Card({ p, onOpen }: { p: Project; onOpen: (p: Project) => void }) {
-  const { likes, toggleLike, comments } = useSocial()
-  const { ref, src, fallback } = useCover(p)
+  const { likes, toggleLike, saves, toggleSave } = useSocial()
   const liked = !!likes[p.id]
-  const nComments = comments[p.id]?.length ?? 0
+  const saved = !!saves[p.id]
 
   return (
-    <article className="card" onClick={() => onOpen(p)}>
-      <div className="frame">
-        <div className="card-media" ref={ref}>
-          {src ? <img
-              src={src}
-              alt=""
-              loading="lazy"
-              style={!p.cover && p.pics ? { aspectRatio: p.pics.ratio } : undefined}
-              onError={fallback}
-              onLoad={(e) => {
-                const { naturalWidth: w, naturalHeight: h } = e.currentTarget
-                if (!p.pics && (w < 300 || h < 180 || w / h > 4)) fallback() // too small, or a strip banner
-              }}
-            /> : <div className="skeleton" />}
-        </div>
-      </div>
+    <article className="card">
+      <Cover p={p} />
       <div className="card-body">
-        <h3 className="card-name">{p.name}</h3>
-        <p className="card-pitch">{p.pitch || p.description || 'No description yet.'}</p>
-        {(p.homepage || p.postedBy) && (
-          <div className="card-live">
-            {p.homepage && <span><i /> {hostOf(p.homepage)}</span>}
-            {p.postedBy && <span className="posted-chip">posted by {p.postedBy}</span>}
-          </div>
-        )}
-        <div className="card-meta">
-          <span className="owner">
-            <img src={avatar(p, 40)} alt="" loading="lazy" />
-            {p.owner}
-          </span>
-          <span className="card-stats">
-            {nComments > 0 && (
-              <span className="stat">
-                <Chat size={14} /> {nComments}
-              </span>
-            )}
-            {p.stars != null && (
-              <span className="stat">
-                <Star size={14} /> {compact(p.stars)}
-              </span>
-            )}
-            <button
-              className={'like-btn' + (liked ? ' on' : '')}
-              aria-label={liked ? 'Unlike' : 'Like'}
-              onClick={(e) => {
-                e.stopPropagation()
-                toggleLike(p.id)
-              }}
-            >
-              <Heart size={16} filled={liked} />
-            </button>
-          </span>
+        <h3 className="card-name">
+          {/* the link's hit area covers the whole card; Like and Save sit above it */}
+          <a
+            className="card-link"
+            href={`#/p/${p.id}`}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) return // let the browser open a new tab
+              e.preventDefault()
+              onOpen(p)
+            }}
+          >
+            {p.name}
+          </a>
+        </h3>
+        <p className="card-pitch">{briefPitch(p.pitch || p.description, p.name) || 'No description yet.'}</p>
+      </div>
+      <div className="card-foot">
+        <img className="owner-pic" src={avatar(p, 64)} alt="" loading="lazy" />
+        <div className="card-by">
+          <span className="owner">{p.owner}</span>
+          {p.postedBy ? (
+            <span className="stat">posted by {p.postedBy}</span>
+          ) : p.stars != null && (
+            <span className="stat">
+              <Star size={12} /> {compact(p.stars)}<span className="sr-only"> stars</span>
+            </span>
+          )}
         </div>
+        <button className={'card-act like' + (liked ? ' on' : '')} aria-label={`Like ${p.name}`} aria-pressed={liked} onClick={() => toggleLike(p.id)}>
+          <Heart size={20} filled={liked} />
+        </button>
+        <button className={'card-act save' + (saved ? ' on' : '')} aria-label={`Save ${p.name}`} aria-pressed={saved} onClick={() => toggleSave(p)}>
+          <Bookmark size={20} filled={saved} />
+        </button>
       </div>
     </article>
   )

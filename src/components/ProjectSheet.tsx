@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { catalogIssues, picture } from '../catalog'
 import { avatar, getReadme, goodFirstIssues, ogImage, readmeImages, resolveUrl, siteShot } from '../github'
 import { useSocial } from '../social'
+import { useDialogFocus } from '../useDialogFocus'
 import type { Issue, Project } from '../types'
 import { compact, hostOf, langColor, timeAgo } from '../util'
 import { Bookmark, Chat, Chevron, Close, Copy, External, Fork, Heart, Image, Play, Share, Sparkle, Star } from './Icons'
@@ -55,6 +56,7 @@ export function ProjectSheet({
   initialTab?: 'about' | 'contribute' | 'comments'
 }) {
   const social = useSocial()
+  const dialog = useDialogFocus<HTMLDivElement>()
   const [readme, setReadme] = useState<string | null | undefined>(undefined)
   const [mode, setMode] = useState<'gallery' | 'live'>('gallery')
   const [idx, setIdx] = useState(0)
@@ -71,6 +73,7 @@ export function ProjectSheet({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
+      if (e.target instanceof HTMLInputElement) return // arrows move the cursor while writing a comment
       if (e.key === 'ArrowRight') setIdx((i) => Math.min(i + 1, 20))
       if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1))
     }
@@ -114,7 +117,7 @@ export function ProjectSheet({
 
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={p.id}>
+      <div className="sheet" ref={dialog} tabIndex={-1} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={p.id}>
         <button className="icon-btn sheet-close" onClick={onClose} aria-label="Close">
           <Close />
         </button>
@@ -123,11 +126,11 @@ export function ProjectSheet({
         <section className="sheet-media">
           <div className="media-toolbar">
             <div className="seg">
-              <button className={mode === 'gallery' ? 'on' : ''} onClick={() => setMode('gallery')}>
+              <button className={mode === 'gallery' ? 'on' : ''} aria-pressed={mode === 'gallery'} onClick={() => setMode('gallery')}>
                 <Image size={15} /> Screens
               </button>
               {p.homepage && p.pics?.embed !== false && (
-                <button className={mode === 'live' ? 'on' : ''} onClick={() => setMode('live')}>
+                <button className={mode === 'live' ? 'on' : ''} aria-pressed={mode === 'live'} onClick={() => setMode('live')}>
                   <Play size={13} /> Try it live
                 </button>
               )}
@@ -157,7 +160,7 @@ export function ProjectSheet({
               </div>
               <div className="thumbs">
                 {media.map((m, i) => (
-                  <button key={m.src} className={'thumb' + (i === at ? ' on' : '')} onClick={() => setIdx(i)}>
+                  <button key={m.src} className={'thumb' + (i === at ? ' on' : '')} aria-label={`Picture ${i + 1} of ${media.length}`} aria-pressed={i === at} onClick={() => setIdx(i)}>
                     <img src={m.src} alt="" loading="lazy" />
                   </button>
                 ))}
@@ -216,13 +219,13 @@ export function ProjectSheet({
           )}
 
           <div className="actions">
-            <button className={'act' + (liked ? ' on like' : '')} onClick={() => social.toggleLike(p.id)}>
+            <button className={'act' + (liked ? ' on like' : '')} aria-pressed={liked} onClick={() => social.toggleLike(p.id)}>
               <Heart filled={liked} /> {liked ? 'Liked' : 'Like'}
             </button>
-            <button className={'act' + (saved ? ' on save' : '')} onClick={() => social.toggleSave(p)}>
+            <button className={'act' + (saved ? ' on save' : '')} aria-pressed={saved} onClick={() => social.toggleSave(p)}>
               <Bookmark filled={saved} /> {saved ? 'Saved' : 'Save'}
             </button>
-            <button className="act" onClick={() => setTab('comments')}>
+            <button className="act" aria-label={`Comments (${comments.length})`} onClick={() => setTab('comments')}>
               <Chat /> {comments.length || ''}
             </button>
             <button className="act" onClick={() => copy(location.href, 'link')}>
@@ -242,9 +245,9 @@ export function ProjectSheet({
           </div>
 
           <div className="info-tabs">
-            <button className={tab === 'about' ? 'on' : ''} onClick={() => setTab('about')}>About</button>
-            <button className={tab === 'contribute' ? 'on' : ''} onClick={() => setTab('contribute')}>Contribute</button>
-            <button className={tab === 'comments' ? 'on' : ''} onClick={() => setTab('comments')}>
+            <button className={tab === 'about' ? 'on' : ''} aria-pressed={tab === 'about'} onClick={() => setTab('about')}>About</button>
+            <button className={tab === 'contribute' ? 'on' : ''} aria-pressed={tab === 'contribute'} onClick={() => setTab('contribute')}>Contribute</button>
+            <button className={tab === 'comments' ? 'on' : ''} aria-pressed={tab === 'comments'} onClick={() => setTab('comments')}>
               Comments{comments.length ? ` (${comments.length})` : ''}
             </button>
           </div>
@@ -363,7 +366,7 @@ function Comments({ id }: { id: string }) {
           setText('')
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment…" />
+        <input aria-label="Add a comment" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment…" />
         <button className="btn primary sm" disabled={!text.trim()}>Post</button>
       </form>
     </div>

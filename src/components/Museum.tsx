@@ -1,45 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { catalogIssues, isFree } from '../catalog'
+import { type Job, PIECES, picture, tidy } from '../catalog'
+import { arrange, forMuseum } from '../explore'
 import { avatar } from '../github'
 import { MuseumEngine } from '../museum/engine'
 import type { MoodName } from '../museum/moods'
 import '../museum/museum.css'
 import { useSocial } from '../social'
-import type { Issue, Project } from '../types'
-import { compact, hostOf, timeAgo } from '../util'
+import type { Project } from '../types'
+import { compact, hostOf, langColor, timeAgo } from '../util'
 import { Bookmark, Chat, Chevron, Close, External, Heart, Play, Star } from './Icons'
 
-export type Exhibit = 'picks' | 'foryou' | 'trending' | 'fresh' | 'help'
-const EXHIBITS: { key: Exhibit; label: string; line: string; mood: MoodName }[] = [
-  { key: 'picks', label: 'Curator’s picks', line: 'Twenty-four favourites, hung in the afternoon sun', mood: 'golden' },
-  { key: 'foryou', label: 'For you', line: 'Hung around what you like and save', mood: 'night' },
-  { key: 'trending', label: 'Trending', line: 'What everyone is starring at dusk', mood: 'dusk' },
-  { key: 'fresh', label: 'Fresh this week', line: 'New work, still drying in the morning light', mood: 'morning' },
-  { key: 'help', label: 'Lend a hand', line: 'Walk up to a painting to see what its makers need', mood: 'golden' },
+const LEND = 'Lend a hand'
+const EXHIBITS: { label: string; line: string; mood: MoodName }[] = [
+  { label: 'Explore', line: 'A little of everything people are building', mood: 'golden' },
+  { label: LEND, line: 'The woodworker’s shop: pick something to mend', mood: 'morning' },
 ]
 const WALLS = 24
 const SEEN = 'rf:museum:seen'
 type Rect = { x: number; y: number; w: number; h: number }
 
 export default function Museum({
-  curated, pool, loadLive, covered, onOpen, onClose,
+  pool, visit, loadHelp, covered, onOpen, onClose,
 }: {
-  curated: Project[]
   pool: Project[]
-  loadLive: (kind: 'trending' | 'fresh' | 'help') => Promise<Project[]>
+  /** the same visit always hangs the same paintings */
+  visit: number
+  loadHelp: () => Promise<Job[]>
   /** a project page is open on top */
   covered: boolean
   onOpen: (p: Project, tab?: 'about' | 'contribute' | 'comments') => void
   onClose: () => void
 }) {
-  const social = useSocial()
   const host = useRef<HTMLDivElement>(null)
   const stick = useRef<HTMLDivElement>(null)
+  const rooms = useRef<HTMLElement>(null)
   const engine = useRef<MuseumEngine | null>(null)
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [kind, setKind] = useState<Exhibit>('picks')
+  const [kind, setKind] = useState(EXHIBITS[0].label)
   const [art, setArt] = useState<Project[]>([])
+  /** in the workshop, the request behind each piece */
+  const [work, setWork] = useState<Job[]>([])
   const [status, setStatus] = useState<'ok' | 'loading' | 'error'>('ok')
   const [near, setNear] = useState<number | null>(null)
   const [focus, setFocus] = useState<number | null>(null)
@@ -50,9 +51,7 @@ export default function Museum({
   const [seen, setSeen] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem(SEEN) || '[]')) } catch { return new Set() }
   })
-  const exhibit = EXHIBITS.find((e) => e.key === kind)!
-  const blank = !social.posts.length && !Object.keys(social.saves).length && !Object.keys(social.likes).length
-  const line = kind === 'foryou' && blank ? 'Like or save a few projects and this wing rehangs around you' : exhibit.line
+  const exhibit = EXHIBITS.find((e) => e.label === kind)!
   const touch = useMemo(() => matchMedia('(pointer: coarse)').matches, [])
 
   /* ---------- the 3D garden ---------- */
@@ -64,6 +63,7 @@ export default function Museum({
         engine.current = new MuseumEngine(host.current!, stick.current!, {
           onNear: setNear,
           onPick: (i) => setFocus(i),
+          onDoor: () => { setFocus(null); setKind((k) => (k === LEND ? EXHIBITS[0].label : LEND)) },
           onMoved: () => setMoved(true),
           onRect: setRect,
         }, 'golden')
@@ -86,49 +86,48 @@ export default function Museum({
   useEffect(() => { if (engine.current) engine.current.paused = covered }, [covered, ready])
 
   /* ---------- exhibitions ---------- */
-  const forYou = useCallback(() => {
-    const all = new Map<string, Project>()
-    for (const p of [...curated, ...pool]) all.set(p.id, p)
-    const mine = [...social.posts, ...Object.values(social.saves), ...Object.keys(social.likes).flatMap((id) => all.get(id) ?? [])]
-    const taste = new Map<string, number>()
-    for (const p of mine) for (const t of [...(p.tags ?? []), ...p.topics.slice(0, 6)]) taste.set(t, (taste.get(t) ?? 0) + 1)
-    const score = (p: Project) => [...(p.tags ?? []), ...p.topics].reduce((s, t) => s + (taste.get(t) ?? 0), 0)
-    const own = new Map(mine.map((p) => [p.id, p]))
-    const rest = [...pool, ...curated].filter((p) => !own.has(p.id))
-    if (taste.size) rest.sort((a, b) => score(b) - score(a))
-    // things you already chose, then things like them
-    return [...[...own.values()].slice(0, 8), ...rest].slice(0, WALLS)
-  }, [curated, pool, social.posts, social.saves, social.likes])
-
-  const latest = useRef({ forYou, curated, loadLive })
-  latest.current = { forYou, curated, loadLive }
-  const poolReady = pool.length >= WALLS
+  const latest = useRef({ pool, loadHelp })
+  latest.current = { pool, loadHelp }
+  const hung = useRef<number | null>(null)
   useEffect(() => {
     if (!ready) return
     let stale = false
-    const show = (list: Project[]) => {
-      if (stale) return
-      setArt(list)
-      setStatus('ok')
-      engine.current?.hang(list)
-    }
-    if (kind === 'picks') show(latest.current.curated.slice(0, WALLS))
-    else if (kind === 'foryou') show(latest.current.forYou())
-    else {
+    if (kind === LEND) {
       setStatus('loading')
-      latest.current.loadLive(kind).then((l) => show(l.slice(0, WALLS))).catch(() => !stale && setStatus('error'))
+      setArt([])
+      latest.current.loadHelp().then((l) => {
+        if (stale) return
+        engine.current?.stock(l)
+        engine.current?.enter('shop')
+        setWork(l)
+        setArt(l.map((j) => j.p))
+        setStatus('ok')
+      }).catch((e) => { console.error(e); if (!stale) setStatus('error') })
+    } else {
+      const all = latest.current.pool
+      // a short list may not fill the walls with ideas alone, so the general mix takes what's left
+      const list = [...new Set([...forMuseum(all, visit, WALLS), ...arrange(all, 'mixed', visit)])].slice(0, WALLS)
+      setArt(list)
+      setWork([])
+      setStatus('ok')
+      engine.current?.enter('garden')
+      if (hung.current !== visit) engine.current?.hang(list)
+      hung.current = visit
     }
     return () => { stale = true }
-  }, [kind, ready, kind === 'foryou' && poolReady])
+  }, [kind, ready, visit])
 
   useEffect(() => {
     engine.current?.setMood(exhibit.mood)
+    // in a narrow window the rooms overflow: bring the chosen one fully into view
+    const bar = rooms.current, on = bar?.querySelector<HTMLElement>('.on')
+    if (bar && on) bar.scrollTo({ left: on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' })
     setTitle(true)
     const t = setTimeout(() => setTitle(false), 3600)
     return () => clearTimeout(t)
   }, [kind, ready])
 
-  const change = (k: Exhibit) => {
+  const change = (k: string) => {
     if (k === kind && status !== 'error') return
     setFocus(null)
     setKind(k)
@@ -142,7 +141,7 @@ export default function Museum({
     if (!e) return
     const fit = () => {
       const w = innerWidth, h = innerHeight, tall = w < 860
-      e.setInsets(tall ? { left: 30, right: 30, top: 84, bottom: h * 0.5 } : { left: w * 0.075, right: Math.min(480, w * 0.38), top: 108, bottom: 138 })
+      e.setInsets(tall ? { left: 42, right: 42, top: 104, bottom: h * 0.5 } : { left: w * 0.085, right: Math.min(490, w * 0.39), top: 150, bottom: 160 })
     }
     fit()
     addEventListener('resize', fit)
@@ -193,13 +192,13 @@ export default function Museum({
       <div className={'mz-title' + (title && focus === null ? ' on' : '')} aria-hidden>
         <small>The HakoJam Museum</small>
         <strong>{exhibit.label}</strong>
-        <span>{line}</span>
+        <span>{exhibit.line}</span>
       </div>
 
       <header className="mz-top">
-        <nav className="mz-tabs" aria-label="Exhibitions">
+        <nav className="mz-tabs" aria-label="Exhibitions" ref={rooms}>
           {EXHIBITS.map((e) => (
-            <button key={e.key} className={e.key === kind ? 'on' : ''} aria-pressed={e.key === kind} onClick={() => change(e.key)}>{e.label}</button>
+            <button key={e.label} className={e.label === kind ? 'on' : ''} aria-pressed={e.label === kind} onClick={() => change(e.label)}>{e.label}</button>
           ))}
         </nav>
         <button className="mz-round" onClick={() => (big ? setBig(false) : focus === null ? onClose() : setFocus(null))} aria-label={big ? 'Back in the frame' : focus === null ? 'Leave the museum' : 'Step back'}><Close /></button>
@@ -207,31 +206,34 @@ export default function Museum({
 
       {status !== 'ok' && (
         <div className="mz-note" role="status">
-          {status === 'loading' ? 'Hanging the new collection…' : (
-            <>GitHub is busy, so this collection couldn’t be hung. <button onClick={() => { const k = kind; setKind('picks'); setTimeout(() => setKind(k), 50) }}>Try again</button></>
+          {status === 'loading' ? 'Opening the workshop…' : (
+            <>The workshop couldn’t be opened. <button onClick={() => { setKind(EXHIBITS[0].label); setTimeout(() => setKind(LEND), 50) }}>Try again</button></>
           )}
         </div>
       )}
 
       {focus === null && status === 'ok' && (
         <footer className="mz-foot">
-          {nearby ? (
+          {nearby && moved ? (
             <button className="mz-near" key={nearby.id} onClick={() => setFocus(near)}>
-              <span><b>{nearby.name}</b><em>{nearby.pitch || nearby.description}</em></span>
+              {work[near!] ? <span><small style={{ color: PIECES[work[near!].piece].color }}>{PIECES[work[near!].piece].label}</small><b>{tidy(work[near!].issue.title)}</b><em>For {nearby.name}: {nearby.pitch || nearby.description}</em></span> : <span><b>{nearby.name}</b><em>{nearby.pitch || nearby.description}</em></span>}
               <kbd>{touch ? 'View' : 'E'}</kbd>
             </button>
           ) : !moved && ready ? (
             <div className="mz-hint">
-              {touch ? <>Drag on the left to walk, on the right to look around. Tap a painting to see it.</> : <><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <i /> <kbd>Shift</kbd> run <i /> <kbd>Space</kbd> jump <i /> drag to look</>}
+              {touch ? <>Drag on the left to walk, on the right to look around. Tap {kind === LEND ? 'a piece' : 'a painting'} to see it.</> : <><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <i /> <kbd>Shift</kbd> run <i /> <kbd>Space</kbd> jump <i /> drag to look</>}
             </div>
           ) : null}
           {art.length > 0 && <div className="mz-count">{count} of {art.length} seen</div>}
         </footer>
       )}
 
-      {project && rect && <LiveFrame key={project.id} p={project} rect={rect} big={big} setBig={setBig} />}
-      {project && focus !== null && (
-        <Placard key={project.id + focus} p={project} n={focus + 1} of={art.length} exhibit={exhibit.label} asks={kind === 'help'} onOpen={onOpen} onMove={move} />
+      <div className="mz-veil" key={work.length ? 'shop' : 'garden'} aria-hidden />
+
+      {project && rect && !work.length && <LiveFrame key={project.id} p={project} rect={rect} big={big} setBig={setBig} />}
+      {project && focus !== null && (work[focus]
+        ? <JobCard key={project.id + focus} job={work[focus]} n={focus + 1} of={art.length} onOpen={onOpen} onMove={move} />
+        : <Placard key={project.id + focus} p={project} n={focus + 1} of={art.length} exhibit={exhibit.label} onOpen={onOpen} onMove={move} />
       )}
     </div>
   )
@@ -278,15 +280,9 @@ function LiveFrame({ p, rect, big, setBig }: { p: Project; rect: Rect; big: bool
   )
 }
 
-function Placard({ p, n, of, exhibit, asks, onOpen, onMove }: { p: Project; n: number; of: number; exhibit: string; /** show what the makers asked for */ asks: boolean; onOpen: (p: Project, tab?: 'about' | 'contribute' | 'comments') => void; onMove: (d: number) => void }) {
+function Placard({ p, n, of, exhibit, onOpen, onMove }: { p: Project; n: number; of: number; exhibit: string; onOpen: (p: Project, tab?: 'about' | 'contribute' | 'comments') => void; onMove: (d: number) => void }) {
   const social = useSocial()
   const liked = !!social.likes[p.id], saved = !!social.saves[p.id], talk = social.comments[p.id]?.length ?? 0
-  const [needs, setNeeds] = useState<Issue[]>([])
-  useEffect(() => {
-    let stale = false
-    if (asks) catalogIssues(p.id).then((l) => !stale && setNeeds(l.filter(isFree).slice(0, 2))).catch(() => {})
-    return () => { stale = true }
-  }, [asks, p.id])
   return (
     <aside className="mz-card">
       <small>{exhibit}, no. {n} of {of}</small>
@@ -296,13 +292,6 @@ function Placard({ p, n, of, exhibit, asks, onOpen, onMove }: { p: Project; n: n
         {p.stars != null && <span><Star size={13} /> {compact(p.stars)}</span>}
       </a>
       <p>{p.pitch || p.description || 'No description yet.'}</p>
-      {needs.length > 0 && (
-        <ul className="mz-needs" aria-label="What they need">
-          {needs.map((i) => (
-            <li key={i.number}><a href={i.url} target="_blank" rel="noopener noreferrer">{i.title}</a><span>asked {timeAgo(i.createdAt)}</span></li>
-          ))}
-        </ul>
-      )}
       <div className="mz-acts">
         <button className={liked ? 'like' : ''} aria-pressed={liked} onClick={() => social.toggleLike(p.id)}><Heart filled={liked} /> {liked ? 'Liked' : 'Like'}</button>
         <button className={saved ? 'save' : ''} aria-pressed={saved} onClick={() => social.toggleSave(p)}><Bookmark filled={saved} /> {saved ? 'Saved' : 'Save'}</button>
@@ -311,6 +300,39 @@ function Placard({ p, n, of, exhibit, asks, onOpen, onMove }: { p: Project; n: n
       <div className="mz-go">
         {p.homepage && <a className="btn primary" href={p.homepage} target="_blank" rel="noopener noreferrer">Open product <External size={14} /></a>}
         <button className="btn" onClick={() => onOpen(p, 'contribute')}>Contribute</button>
+      </div>
+      <div className="mz-step">
+        <button onClick={() => onMove(-1)}><Chevron dir="left" size={16} /> Previous</button>
+        <button onClick={() => onMove(1)}>Next <Chevron size={16} /></button>
+      </div>
+    </aside>
+  )
+}
+
+/** The tag on a piece in the workshop: what somebody asked for, and whose project it is. */
+function JobCard({ job: { p, issue, piece }, n, of, onOpen, onMove }: { job: Job; n: number; of: number; onOpen: (p: Project, tab?: 'about' | 'contribute' | 'comments') => void; onMove: (d: number) => void }) {
+  const social = useSocial()
+  const saved = !!social.saves[p.id], pic = picture(p, 'card')
+  const [shown, setShown] = useState(!!pic)
+  return (
+    <aside className="mz-card mz-job">
+      {shown && <img className="mz-shot" src={pic} alt={`What ${p.name} looks like`} onError={() => setShown(false)} />}
+      <div className="mz-whose">
+        <b>{p.name}</b>
+        <button className={saved ? 'save' : ''} aria-pressed={saved} onClick={() => social.toggleSave(p)}><Bookmark filled={saved} /> {saved ? 'Saved' : 'Save'}</button>
+      </div>
+      <p className="mz-what">{p.pitch || p.description || 'No description yet.'}</p>
+      <div className="mz-ask">
+        <small style={{ color: PIECES[piece].color }}>{PIECES[piece].label}, no. {n} of {of}</small>
+        <h2>{tidy(issue.title)}</h2>
+        <p className="mz-asked">
+          {p.language && <span><i className="lang-dot" style={{ background: langColor(p.language) }} /> Written in {p.language}</span>}
+          <span>Asked {timeAgo(issue.createdAt)}, {issue.comments ? `${issue.comments} ${issue.comments === 1 ? 'reply' : 'replies'}` : 'no replies yet'}</span>
+        </p>
+        <div className="mz-go">
+          <a className="btn primary" href={issue.url} target="_blank" rel="noopener noreferrer">Read the request <External size={14} /></a>
+          <button className="btn" onClick={() => onOpen(p, 'contribute')}>How to help</button>
+        </div>
       </div>
       <div className="mz-step">
         <button onClick={() => onMove(-1)}><Chevron dir="left" size={16} /> Previous</button>

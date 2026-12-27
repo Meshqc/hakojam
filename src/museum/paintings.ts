@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { picture } from '../catalog'
 import { getCover, ogImage } from '../github'
 import type { Project } from '../types'
+import { FRAME, frameGeo, frameMaterial } from './frame'
 import { GLSL, U, paintMaterial } from './shading'
 import { PAINT_H, PAINT_W, type Spot, merge, part } from './world'
 
@@ -79,7 +80,7 @@ function drawTitle(g: CanvasRenderingContext2D, p: Project) {
   f.addColorStop(0, '#7e6bea'); f.addColorStop(0.55, '#c57ae0'); f.addColorStop(1, '#ff9c9c')
   g.fillStyle = f; g.fillRect(0, 0, TW, TH)
   g.fillStyle = '#fff'; g.textAlign = 'center'
-  g.font = '600 96px Georgia, serif'
+  g.font = '700 92px ui-sans-serif, -apple-system, sans-serif'
   while (g.measureText(p.name).width > TW - 120) g.font = g.font.replace(/\d+px/, (m) => parseInt(m) - 6 + 'px')
   g.fillText(p.name, TW / 2, TH / 2 + 24)
 }
@@ -93,32 +94,16 @@ export type Painting = {
   near: number
 }
 
-function frameGeo() {
-  const rect = (w: number, h: number, r: number, path: THREE.Shape | THREE.Path) => {
-    const x = -w / 2, y = -h / 2
-    path.moveTo(x + r, y); path.lineTo(x + w - r, y); path.quadraticCurveTo(x + w, y, x + w, y + r)
-    path.lineTo(x + w, y + h - r); path.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-    path.lineTo(x + r, y + h); path.quadraticCurveTo(x, y + h, x, y + h - r)
-    path.lineTo(x, y + r); path.quadraticCurveTo(x, y, x + r, y)
-    return path
-  }
-  const ringOf = (grow: number, hole: number, depth: number, z: number, color: string, bevel: number) => {
-    const s = rect(PAINT_W + grow * 2, PAINT_H + grow * 2, 0.14, new THREE.Shape()) as THREE.Shape
-    s.holes.push(rect(PAINT_W + hole * 2, PAINT_H + hole * 2, 0.05, new THREE.Path()))
-    return part(new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 6 }), color, (m) => m.makeTranslation(0, 0, z))
-  }
-  return merge([
-    ringOf(0.27, 0.1, 0.13, -0.08, '#e9b959', 0.045),
-    ringOf(0.12, 0.0, 0.04, -0.02, '#fff8ea', 0.012),
-    part(new THREE.BoxGeometry(PAINT_W + 0.4, PAINT_H + 0.4, 0.05), '#f3e6cf', (m) => m.makeTranslation(0, 0, -0.1)),
-    // the stretcher bars you see from behind
-    ...[-1, 0, 1].map((k) => part(new THREE.BoxGeometry(0.2, PAINT_H + 0.3, 0.08), '#cfa07a', (m) => m.makeTranslation(k * (PAINT_W / 2 - 0.05), 0, -0.15))),
-    ...[-1, 0, 1].map((k) => part(new THREE.BoxGeometry(PAINT_W + 0.3, 0.2, 0.08), '#d9ad86', (m) => m.makeTranslation(0, k * (PAINT_H / 2 - 0.05), -0.16))),
+/** The canvas and stretcher bars you see from behind. */
+const backGeo = () =>
+  merge([
+    part(new THREE.BoxGeometry(PAINT_W + 0.9, PAINT_H + 0.9, 0.05), '#f3e6cf', (m) => m.makeTranslation(0, 0, -0.1)),
+    ...[-1, 0, 1].map((k) => part(new THREE.BoxGeometry(0.2, PAINT_H + 0.8, 0.08), '#cfa07a', (m) => m.makeTranslation(k * (PAINT_W / 2 + 0.2), 0, -0.15))),
+    ...[-1, 0, 1].map((k) => part(new THREE.BoxGeometry(PAINT_W + 0.8, 0.2, 0.08), '#d9ad86', (m) => m.makeTranslation(0, k * (PAINT_H / 2 + 0.2), -0.16))),
   ])
-}
 
 export function buildPaintings(scene: THREE.Scene, spots: Spot[]) {
-  const frame = frameGeo(), frameMat = paintMaterial({ lift: 0.72 })
+  const near = frameGeo(PAINT_W, PAINT_H), far = frameGeo(PAINT_W, PAINT_H, false), gilt = frameMaterial(), behind = backGeo(), plain = paintMaterial({ lift: 0.72 })
   const plane = new THREE.PlaneGeometry(PAINT_W, PAINT_H), plateGeo = new THREE.PlaneGeometry(2.2, 0.5)
   const backing = part(new THREE.BoxGeometry(2.2, 0.5, 0.05), '#fff6e6')
   const blank = canvasTexture(4, 4, (g) => { g.fillStyle = '#f3e9dc'; g.fillRect(0, 0, 4, 4) })
@@ -151,10 +136,12 @@ export function buildPaintings(scene: THREE.Scene, spots: Spot[]) {
     )
     picture.position.z = 0.0
     const plate = new THREE.Mesh(plateGeo, new THREE.MeshBasicMaterial({ toneMapped: false }))
-    plate.position.set(0, -PAINT_H / 2 - 0.68, 0.04)
-    const back = new THREE.Mesh(backing, frameMat)
-    back.position.set(0, -PAINT_H / 2 - 0.68, 0)
-    group.add(new THREE.Mesh(frame, frameMat), picture, plate, back)
+    plate.position.set(0, -PAINT_H / 2 - FRAME - 0.31, 0.04)
+    const back = new THREE.Mesh(backing, plain)
+    back.position.set(0, -PAINT_H / 2 - FRAME - 0.31, 0)
+    const frame = new THREE.LOD()
+    frame.addLevel(new THREE.Mesh(near, gilt), 0).addLevel(new THREE.Mesh(far, gilt), 13)
+    group.add(frame, new THREE.Mesh(behind, plain), picture, plate, back)
     group.visible = false
     scene.add(group)
     return { group, picture, plate, spot, project: null, near: 0 }
@@ -176,7 +163,7 @@ export function buildPaintings(scene: THREE.Scene, spots: Spot[]) {
         g.fillStyle = '#fff6e6'; g.fillRect(0, 0, 660, 150)
         g.strokeStyle = '#e2b45c'; g.lineWidth = 4; g.strokeRect(9, 9, 642, 132)
         g.textAlign = 'center'; g.fillStyle = '#4a3a55'
-        g.font = '600 50px "Iowan Old Style", Palatino, Georgia, serif'
+        g.font = '700 48px ui-sans-serif, -apple-system, "Segoe UI", sans-serif'
         let n = p.name
         while (g.measureText(n).width > 570) n = n.slice(0, -2).trimEnd() + (n.endsWith('…') ? '' : '…').replace(/……/, '…')
         g.fillText(n, 330, 74)

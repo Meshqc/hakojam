@@ -7,6 +7,9 @@ export const OUTER = 30 // colonnade radius
 export const INNER = 14.5 // garden paintings around the tree
 export const GATE_Z = 48
 export const MAP_HALF = 80
+/** The woodworker's cottage beside the way in. `yaw` is where its door faces: back towards the way in. */
+export const COTTAGE = { x: 17.5, y: 0.9, z: 37.5, yaw: Math.atan2(-0.95, 0.312) }
+const DOOR = { x: COTTAGE.x + Math.sin(COTTAGE.yaw) * 4.6, z: COTTAGE.z + Math.cos(COTTAGE.yaw) * 4.6 }, FORK = { x: 0, z: 41.4 }
 export const SUN = new THREE.Vector3(-0.7, 0.62, 0.36).normalize()
 
 const c = (hex = '#fff') => ({ value: new THREE.Color(hex) })
@@ -57,9 +60,18 @@ export function terrainH(x: number, z: number) {
   const lane = 1 - (1 - ss(3, 11, Math.abs(x))) * ss(0, 6, z)
   const k = ss(32.5, 46, r) * lane
   const hills = Math.sin(x * 0.13 + 1) * Math.cos(z * 0.11) * 0.8 + Math.sin(x * 0.21 + z * 0.17) * 0.35
-  return 1.7 * Math.exp((-r * r) / 60) + k * (1.5 + hills)
+  const h = 1.7 * Math.exp((-r * r) / 60) + k * (1.5 + hills)
+  // level ground for the cottage
+  return h + (COTTAGE.y - h) * (1 - ss(6.2, 10.5, Math.hypot(x - COTTAGE.x, z - COTTAGE.z)))
 }
-export function pathD(x: number, z: number) {
+/** The side path to the cottage, and the yard it stands in. */
+export function sideD(x: number, z: number) {
+  const dx = DOOR.x - FORK.x, dz = DOOR.z - FORK.z, t = Math.min(1, Math.max(0, ((x - FORK.x) * dx + (z - FORK.z) * dz) / (dx * dx + dz * dz)))
+  return Math.min(Math.hypot(x - FORK.x - dx * t, z - FORK.z - dz * t) - 1.35, Math.hypot(x - COTTAGE.x, z - COTTAGE.z) - 4.7)
+}
+export const pathD = (x: number, z: number) => Math.min(mainD(x, z), sideD(x, z))
+/** The great ring and the way in. Trees and flowers were planted along these before the cottage came. */
+export function mainD(x: number, z: number) {
   const r = Math.hypot(x, z)
   const ring = Math.abs(r - RING) - 2.1
   const spoke = Math.max(Math.abs(x) - 1.7, RING - z, z - GATE_Z)
@@ -82,14 +94,25 @@ float terrainH(vec2 p){
   float lane=1.-(1.-smoothstep(3.,11.,abs(p.x)))*smoothstep(0.,6.,p.y);
   float k=smoothstep(32.5,46.,r)*lane;
   float hills=sin(p.x*.13+1.)*cos(p.y*.11)*.8+sin(p.x*.21+p.y*.17)*.35;
-  return 1.7*exp(-r*r/60.)+k*(1.5+hills);
+  float h=1.7*exp(-r*r/60.)+k*(1.5+hills);
+  return mix(${COTTAGE.y.toFixed(2)},h,smoothstep(6.2,10.5,length(p-vec2(${COTTAGE.x.toFixed(2)},${COTTAGE.z.toFixed(2)}))));
 }
 float pathD(vec2 p){
   float r=length(p);
   float ring=abs(r-${RING.toFixed(1)})-2.1;
   float spoke=max(max(abs(p.x)-1.7,${RING.toFixed(1)}-p.y),p.y-${GATE_Z.toFixed(1)});
   float pad=length(p-vec2(0.,${GATE_Z.toFixed(1)}))-4.;
-  return min(ring,min(spoke,pad));
+  vec2 f=vec2(${FORK.x.toFixed(2)},${FORK.z.toFixed(2)}), q=vec2(${DOOR.x.toFixed(3)},${DOOR.z.toFixed(3)})-f;
+  float side=min(length(p-f-q*clamp(dot(p-f,q)/dot(q,q),0.,1.))-1.35,length(p-vec2(${COTTAGE.x.toFixed(2)},${COTTAGE.z.toFixed(2)}))-4.7);
+  return min(side,min(ring,min(spoke,pad)));
+}
+// worn stone path: big soft slabs with grassy seams
+vec3 slabs(vec2 p, vec3 gc){
+  vec2 q=p*.62; vec2 id=floor(q); float best=9.,second=9.; float hid=0.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 c=id+vec2(x,y); vec2 o=c+.5+(vec2(hash(c),hash(c+5.))-.5)*.62;
+    float d=length(q-o); if(d<best){second=best;best=d;hid=hash(c+2.);}else if(d<second)second=d; }
+  vec3 pc=uPath*(.93+.12*hid);
+  return mix(mix(uPath*.8,gc,.35),pc,smoothstep(.03,.13,second-best));
 }
 float shadeAt(vec2 p){
   float s=texture2D(uMap,(p+${MAP_HALF.toFixed(1)})/${(MAP_HALF * 2).toFixed(1)}).g;

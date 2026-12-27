@@ -24,6 +24,22 @@ export const Bookmark = ({ filled, ...p }: P & { filled?: boolean }) => (
     <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
   </svg>
 )
+export const Grid = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+  </svg>
+)
+export const Sun = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="4.5" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+)
+export const Moon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+  </svg>
+)
 export const Star = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" />
@@ -94,5 +110,16 @@ export const Chevron = ({ dir = 'right', ...p }: P & { dir?: 'left' | 'right' })
 export const Sparkle = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
+  </svg>
+)
+/** The HakoJam mark in one line and one colour: an open box with three shapes jumping out. The tab icon is the same drawing in full colour. */
+export const Logo = () => (
+  <svg className="logo" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M9 21h22v12a3.5 3.5 0 0 1-3.5 3.5h-15A3.5 3.5 0 0 1 9 33zM9 21l-5 4.5M31 21l5 4.5" />
+    <g fill="currentColor" stroke="none">
+      <circle cx="10.5" cy="11.5" r="3.7" />
+      <rect x="16.5" y="3.5" width="7" height="7" rx="1.6" transform="rotate(14 20 7)" />
+      <path d="M29.5 7.5l4.300 7.5h-8.6z" />
+    </g>
   </svg>
 )

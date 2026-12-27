@@ -100,3 +100,22 @@ cp "${dir}/$name" "$to/"
   assert.match(out, /Got good\.tar/)
   assert.deepEqual(fs.readdirSync(path.join(dir, 'public/catalog'), { recursive: true }).sort(), ['catalog.json', 'i', path.join('i', 'a.webp')])
 })
+
+test('the robot searches every topic at every level of fame, and only keeps what belongs there', async () => {
+  const asked = []
+  const item = (full_name, description, topics) => ({ full_name, name: full_name.split('/')[1], owner: { login: full_name.split('/')[0], avatar_url: '' }, description, topics, homepage: 'https://example.com', stargazers_count: 300, created_at: '2020-01-01T00:00:00Z' })
+  globalThis.fetch = async (url) => {
+    if (!String(url).includes('/search/')) return Response.json({}, { status: 200 })
+    const q = new URL(url).searchParams.get('q')
+    asked.push(q)
+    return Response.json({ items: q.startsWith('topic:personal-finance stars:200..999') ? [item('kind/budget', 'Plan a budget together', ['budgeting']), item('odd/part', 'A framework for budgeting apps', ['budgeting'])] : [] })
+  }
+  const realTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, Math.min(ms, 1), ...a) // the lookups that follow fail on purpose; don't wait for them
+  try {
+    const { projects } = await collect(200)
+    assert.ok(projects.some((p) => p.id === 'kind/budget'))
+    assert.ok(!projects.some((p) => p.id === 'odd/part'))
+  } finally { globalThis.setTimeout = realTimeout }
+  for (const level of ['>5000', '1000..5000', '200..999']) assert.ok(asked.some((q) => q.startsWith(`topic:personal-finance stars:${level}`)), level)
+})

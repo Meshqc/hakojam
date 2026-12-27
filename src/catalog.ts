@@ -1,3 +1,4 @@
+import { HIDDEN } from './goals'
 import type { Issue, Project } from './types'
 
 /**
@@ -23,6 +24,7 @@ export async function loadCatalog(): Promise<Project[]> {
     base = LIVE
     list = await get()
   }
+  list = list.filter((p) => !HIDDEN.has(p.id))
   byId = new Map(list.map((p) => [p.id.toLowerCase(), p]))
   return list
 }
@@ -54,6 +56,9 @@ export function allIssues(): Promise<Record<string, Issue[]>> {
 export const catalogIssues = async (id: string): Promise<Issue[]> => (await allIssues())[id] ?? []
 
 export type Task = { p: Project; issue: Issue }
+/** In the museum's workshop, what a request looks like says what kind it is. */
+export type Piece = 'bird' | 'cart' | 'boat'
+export type Job = Task & { piece: Piece }
 export const isFree = (i: Issue) => !i.taken && !i.prs
 export const isForBeginners = (i: Issue) => i.labels.some((l) => /good.?first|first.?timer|beginner|easy|starter/i.test(l))
 
@@ -69,10 +74,6 @@ export function openTasks(all: Project[], byProject: Record<string, Issue[]>): T
   return out.sort((a, b) => a[0] - b[0]).map(([, t]) => t)
 }
 
-const age = (p: Project) => (p.createdAt ? (Date.now() - Date.parse(p.createdAt)) / DAY : Infinity)
-const byStars = (a: Project, b: Project) => (b.stars ?? 0) - (a.stars ?? 0)
-export const trending = (all: Project[]) => all.filter((p) => age(p) < 46 && (p.stars ?? 0) > 150).sort(byStars)
-export const fresh = (all: Project[]) => all.filter((p) => age(p) < 11).sort(byStars)
 
 /** Every word has to appear somewhere; names count most, then topics, then the description. */
 export function searchCatalog(all: Project[], q: string): Project[] {
@@ -91,4 +92,39 @@ export function searchCatalog(all: Project[], q: string): Project[] {
     if (score) hits.push([score + Math.log10((p.stars ?? 0) + 1) / 2, p])
   }
   return hits.sort((a, b) => b[0] - a[0]).map(([, p]) => p)
+}
+
+/** What each piece means, in words, and the colour that goes with it. */
+export const PIECES: Record<Piece, { label: string; color: string }> = {
+  bird: { label: 'Good first fix', color: '#2c7a4b' }, cart: { label: 'Regular job', color: '#28689c' }, boat: { label: 'Waiting a while', color: '#a0560c' },
+}
+
+/** A request's title without the filing marks: "[Bug]: fix(ui): `Save` is hidden" becomes "Save is hidden". */
+export function tidy(title: string): string {
+  let t = title.replace(/`/g, '').trim(), was
+  do {
+    was = t
+    t = t.replace(/^(\[[^\]]*\]|【[^】]*】|[\p{Extended_Pictographic}\uFE0F\u200D]+)[\s:：·-]*/u, '')
+      .replace(/^(feat|fix|chore|docs?|test|refactor|perf|build|ci|style|i18n)(\([^)]*\))?!?:\s*/i, '')
+      .replace(/^(bug|bug report|feature|feature request|enhancement|help wanted|good first issue|request)\s*[:：]\s*/i, '')
+  } while (t !== was)
+  return t.length < 4 ? title.trim() : t[0].toUpperCase() + t.slice(1)
+}
+/** Written in another language than the site: other alphabets, or a title full of accents. */
+const elsewhere = (t: string) => /(?!\p{Script=Latin})\p{L}/u.test(t) || new Set(t.normalize('NFD').match(/[a-z][\u0300-\u036f]/gi)).size > 1
+
+const ROOM_FOR: Record<Piece, number> = { bird: 12, cart: 8, boat: 4 }
+/** Free requests for the workshop, one per project: birds are good first fixes, carts regular jobs, boats have waited two months or more. */
+export function jobs(tasks: Task[]): Job[] {
+  const out: Record<Piece, Job[]> = { bird: [], cart: [], boat: [] }, had = new Set<string>()
+  // titles most visitors here can read come first; the rest fill any room left (Lend a hand's own page always lists them all)
+  for (const t of [...tasks.filter((t) => !elsewhere(t.issue.title)), ...tasks.filter((t) => elsewhere(t.issue.title))]) {
+    // notes that a project's own robots file for themselves aren't asking anybody for help
+    if (had.has(t.p.id) || !isFree(t.issue) || /^\W*(ci|auto|bot|nightly)\b/i.test(t.issue.title)) continue
+    const piece = isForBeginners(t.issue) ? 'bird' : Date.now() - Date.parse(t.issue.createdAt) > 60 * DAY ? 'boat' : 'cart'
+    if (out[piece].length >= ROOM_FOR[piece]) continue
+    had.add(t.p.id)
+    out[piece].push({ ...t, piece })
+  }
+  return [...out.bird, ...out.cart, ...out.boat]
 }
