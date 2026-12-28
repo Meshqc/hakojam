@@ -743,7 +743,7 @@ Open requests for help, two to a row on wide screens. Each has the product's pic
 
 ### Project card
 
-A RedNote-style card: a tall cover, then a few words, with no box around them.
+A tall, image-first card: a cover, then a few words, with no box around them.
 
 1. **Cover**, rounded, from 3:4 (tall) to 1.6:1 (wide). Try these in order:
    1. The cover chosen by the person who posted it.

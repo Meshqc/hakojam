@@ -165,3 +165,12 @@ test('Surprise me deals from every goal and repeats nothing until all have been 
   assert.equal(new Set(dealt).size, 36)
   assert.equal(explore.surprise(wall, seen).length, 12, 'starts over when too few are left')
 })
+
+test('without a single good project, Surprise me and ideas use what there is', async () => {
+  const { SEED_PROJECTS } = await vite.ssrLoadModule('/src/seed.ts')
+  const seen = new Set(['met/before'])
+  for (let i = 0; i < 4; i++) assert.equal(explore.surprise(SEED_PROJECTS, seen).length, 12)
+  assert.ok(seen.has('met/before'), 'starting over with the favourites does not forget the rest')
+  assert.ok(explore.IDEAS.filter((i) => explore.forIdea(SEED_PROJECTS, i.name, 1).length).length > 5)
+  assert.ok(!explore.surprise(wall, new Set()).some((p) => p.id === 'dull/part'), 'one good project is enough to be picky again')
+})

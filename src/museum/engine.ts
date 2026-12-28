@@ -54,6 +54,7 @@ export class MuseumEngine {
   private drag = { id: -1, x: 0, y: 0, moved: 0 }
   private near: number | null = null
   private door = false // on the threshold
+  private through = false // just came through a door, and hasn't let go of "back" yet
   private moved = false
 
   private focus: number | null = null
@@ -175,7 +176,7 @@ export class MuseumEngine {
     this.focus = this.near = null
     this.hooks.onNear(null)
     this.hooks.onRect(null)
-    this.keys.clear()
+    this.through = true
     this.vel.set(0, 0, 0)
     this.grounded = true
     this.pos.set(at.x, next.ground(at.x, at.z), at.z)
@@ -257,7 +258,10 @@ export class MuseumEngine {
       if (e.code === 'Space' && this.grounded && !e.repeat) { this.vel.y = 5.4; this.grounded = false }
       this.keys.add(e.code)
     }, { signal })
-    addEventListener('keyup', (e) => this.keys.delete(e.code), { signal })
+    addEventListener('keyup', (e) => {
+      this.keys.delete(e.code)
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') this.through = false
+    }, { signal })
     addEventListener('blur', () => this.keys.clear(), { signal })
 
     el.addEventListener('pointerdown', (e) => {
@@ -353,6 +357,9 @@ export class MuseumEngine {
     const k = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0)
     let ix = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + this.stick.x
     let iz = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp') + this.stick.y
+    // you arrive with your back to the door, so "back", still held from walking out, would take you straight through it again
+    if (iz <= 0.08) this.through = false
+    else if (this.through) iz = 0
     const mag = Math.min(1, Math.hypot(ix, iz))
     if (mag > 0.08) {
       const l = Math.hypot(ix, iz); ix /= l; iz /= l

@@ -93,12 +93,13 @@ export default function Museum({
     if (!ready) return
     let stale = false
     if (kind === LEND) {
+      // the garden stays open, paintings and all, until the workshop is ready
       setStatus('loading')
-      setArt([])
       latest.current.loadHelp().then((l) => {
         if (stale) return
         engine.current?.stock(l)
         engine.current?.enter('shop')
+        setFocus(null) // a painting picked while waiting stays behind in the garden
         setWork(l)
         setArt(l.map((j) => j.p))
         setStatus('ok')
@@ -233,7 +234,7 @@ export default function Museum({
       {project && rect && !work.length && <LiveFrame key={project.id} p={project} rect={rect} big={big} setBig={setBig} />}
       {project && focus !== null && (work[focus]
         ? <JobCard key={project.id + focus} job={work[focus]} n={focus + 1} of={art.length} onOpen={onOpen} onMove={move} />
-        : <Placard key={project.id + focus} p={project} n={focus + 1} of={art.length} exhibit={exhibit.label} onOpen={onOpen} onMove={move} />
+        : <Placard key={project.id + focus} p={project} n={focus + 1} of={art.length} exhibit={EXHIBITS[0].label} onOpen={onOpen} onMove={move} />
       )}
     </div>
   )

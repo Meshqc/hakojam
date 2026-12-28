@@ -77,10 +77,13 @@ export function arrange(list: Project[], sort: Sort, visit: number): Project[] {
 
 /* ---------- surprise me ---------- */
 
+/** Good projects only, unless there are none: the favourites shown when the collection is missing have no pictures to score by. */
+const goodOnes = (all: Project[]) => (all.some((p) => about(p).good) ? all.filter((p) => about(p).good) : all)
+
 /** `n` good projects from as many different goals as possible, skipping ones already dealt until everything has been. */
 export function surprise(all: Project[], seen: Set<string>, n = 12, roll: () => number = Math.random): Project[] {
-  const good = all.filter((p) => about(p).good && about(p).goals.length)
-  if (good.filter((p) => !seen.has(p.id)).length < Math.min(n, good.length)) seen.clear()
+  const good = goodOnes(all).filter((p) => about(p).goals.length)
+  if (good.filter((p) => !seen.has(p.id)).length < Math.min(n, good.length)) for (const p of good) seen.delete(p.id)
   const lanes = GOAL_NAMES.map((g) => good.filter((p) => about(p).goals[0] === g && !seen.has(p.id)))
     .map((l) => [roll(), l] as const).sort((a, b) => a[0] - b[0]).map(([, l]) => l)
   const out: Project[] = []
@@ -123,7 +126,7 @@ export function forIdea(all: Project[], name: string, visit: number): Project[] 
   if (!idea) return []
   // topics for builders, such as game engines, are full of parts on purpose
   const parts = CATEGORIES.some((c) => c.name === 'Build software' && c.topics.some((t) => idea.topics?.includes(t.name)))
-  return takeTurns(all.filter((p) => (parts || (about(p).good && !about(p).plumbing)) && (idea.has ? idea.has(p) : about(p).places.some((x) => idea.topics!.includes(x.topic)))), visit)
+  return takeTurns((parts ? all : goodOnes(all).filter((p) => !about(p).plumbing)).filter((p) => (idea.has ? idea.has(p) : about(p).places.some((x) => idea.topics!.includes(x.topic)))), visit)
 }
 
 /** The museum's walls: every idea takes a turn, so one walk shows a bit of everything. Products that run inside a frame hang first. */
