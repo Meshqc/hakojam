@@ -23,7 +23,7 @@ before(async () => {
 })
 after(async () => { await browser?.close(); await server?.close() })
 
-/** Opens the site; `api` answers GitHub's API, `broken` takes the collection away. */
+/** Opens the site; `api` answers GitHub's API, `broken` takes the collection away, `asks` can be a function that answers for the requests. */
 async function open(t, { width = 1280, hash = '', api, broken, social, asks = issues, goals } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 } })
   t.after(() => ctx.close())
@@ -35,7 +35,7 @@ async function open(t, { width = 1280, hash = '', api, broken, social, asks = is
     if (!u.pathname.startsWith('/catalog/')) return r.continue()
     if (broken) return r.fulfill({ status: 404, body: '' })
     if (u.pathname.endsWith('catalog.json')) return r.fulfill({ json: { projects: goals ? projects.map((p, i) => ({ ...p, topics: [['game'], ['crm'], ['note-taking'], ['music-player']][i % 4] })).map((p, i) => (i < 30 ? p : { ...p, topics: [] })) : projects } })
-    if (u.pathname.endsWith('issues.json')) return r.fulfill({ json: asks })
+    if (u.pathname.endsWith('issues.json')) return typeof asks === 'function' ? asks(r) : r.fulfill({ json: asks })
     return r.fulfill({ contentType: 'image/png', body: PICTURE })
   })
   if (social) await ctx.addInitScript((s) => localStorage.setItem('rf:social:v1', s), JSON.stringify(social))
@@ -174,6 +174,13 @@ test('if the collection is missing, the favourites and a message appear', async 
   const { page, errors } = await open(t, { broken: true })
   await page.getByText('The full collection didn’t load').waitFor()
   assert.ok((await page.locator('.card').count()) > 20)
+  // the favourites have no pictures to score by, but there is still something to be surprised by and to start from
+  await page.getByRole('button', { name: 'Surprise me' }).click()
+  await page.getByText('12 projects from all over').waitFor()
+  assert.equal(await page.locator('.card').count(), 12)
+  await page.getByRole('button', { name: 'Ideas', exact: true }).click()
+  await page.locator('.idea').first().waitFor()
+  assert.equal(await page.locator('.idea').count(), await page.locator('.idea:has(img)').count(), 'every idea shows a picture')
   assert.deepEqual(errors, [])
 })
 
@@ -207,5 +214,59 @@ test('the museum opens, and Lend a hand is a workshop of open requests', async (
   await page.getByRole('navigation', { name: 'Exhibitions' }).getByRole('button', { name: 'Explore' }).click()
   await page.getByText(/ of 24 seen/).waitFor()
   assert.deepEqual(lookups, [])
+  assert.deepEqual(errors, [])
+})
+
+test('holding "back" through the workshop door goes through it once', async (t) => {
+  const { page, errors } = await open(t, { hash: '#/museum' })
+  await page.getByText('0 of 24 seen').waitFor({ timeout: 45_000 })
+  await page.getByRole('navigation', { name: 'Exhibitions' }).getByRole('button', { name: 'Lend a hand' }).click()
+  await page.getByText('0 of 2 seen').waitFor()
+  await page.locator('.mz-canvas').focus()
+  await page.evaluate(() => {
+    window.rooms = []
+    new MutationObserver(() => { const on = document.querySelector('.mz-tabs .on').textContent; if (on !== window.rooms.at(-1)) window.rooms.push(on) })
+      .observe(document.querySelector('.mz-tabs'), { subtree: true, attributes: true })
+  })
+  // a held key repeats, as it does on a real keyboard
+  const hold = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; ) { await page.keyboard.down('KeyS'); await page.waitForTimeout(30) } }
+  for (let i = 0; i < 30 && !(await page.evaluate(() => window.rooms.length)); i++) await hold(500)
+  await hold(6000)
+  assert.deepEqual(await page.evaluate(() => window.rooms), ['Explore'])
+  // let go and press again, and the door works as before
+  await page.keyboard.up('KeyS')
+  await page.waitForTimeout(300)
+  await page.keyboard.down('KeyS')
+  await page.locator('.mz-tabs .on', { hasText: 'Lend a hand' }).waitFor()
+  await page.keyboard.up('KeyS')
+  assert.deepEqual(errors, [])
+})
+
+test('the garden stays open until the workshop is ready, and nothing picked there follows you in', async (t) => {
+  let answer = (r) => r.fulfill({ status: 500, body: '' })
+  const { page, errors } = await open(t, { hash: '#/museum', asks: (r) => answer(r) })
+  await page.getByText('0 of 24 seen').waitFor({ timeout: 45_000 })
+  const lend = page.getByRole('navigation', { name: 'Exhibitions' }).getByRole('button', { name: 'Lend a hand' })
+  const label = page.locator('.mz-card')
+  /** Clicks the two paintings that face the entrance until one answers. */
+  const pick = async () => {
+    for (let i = 0; i < 60 && !(await label.count()); i++) { await page.mouse.click([530, 750][i % 2], 245); await page.waitForTimeout(250) }
+    await label.waitFor()
+  }
+  await lend.click()
+  await page.getByText('The workshop couldn’t be opened').waitFor()
+  await pick()
+  await label.getByText(/^Explore, no\. \d+ of 24$/).waitFor()
+  await page.getByRole('button', { name: 'Step back' }).click()
+  // now it answers, but slowly
+  let ready
+  const wait = new Promise((r) => { ready = r })
+  answer = async (r) => { await wait; await r.fulfill({ json: issues }) }
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await page.getByText('Opening the workshop…').waitFor()
+  await pick()
+  ready()
+  await page.getByText('0 of 2 seen').waitFor()
+  assert.equal(await label.count(), 0, 'no request opens by itself')
   assert.deepEqual(errors, [])
 })

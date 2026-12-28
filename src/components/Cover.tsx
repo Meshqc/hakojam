@@ -7,7 +7,7 @@ const TALLEST = 3 / 4, WIDEST = 1.6
 const clamp = (r: number) => Math.min(WIDEST, Math.max(TALLEST, r))
 
 /**
- * A tall, RedNote-style cover. The robot's pictures come first: the README's own picture of the product, else its
+ * A tall cover that leads the card. The robot's pictures come first: the README's own picture of the product, else its
  * website as it looks on a phone, which is already tall and stays readable in a narrow card. Projects the robot
  * hasn't met fall back to a README screenshot, then GitHub's own card.
  */
