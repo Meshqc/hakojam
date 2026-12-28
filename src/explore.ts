@@ -83,7 +83,7 @@ const goodOnes = (all: Project[]) => (all.some((p) => about(p).good) ? all.filte
 /** `n` good projects from as many different goals as possible, skipping ones already dealt until everything has been. */
 export function surprise(all: Project[], seen: Set<string>, n = 12, roll: () => number = Math.random): Project[] {
   const good = goodOnes(all).filter((p) => about(p).goals.length)
-  if (good.filter((p) => !seen.has(p.id)).length < Math.min(n, good.length)) seen.clear()
+  if (good.filter((p) => !seen.has(p.id)).length < Math.min(n, good.length)) for (const p of good) seen.delete(p.id)
   const lanes = GOAL_NAMES.map((g) => good.filter((p) => about(p).goals[0] === g && !seen.has(p.id)))
     .map((l) => [roll(), l] as const).sort((a, b) => a[0] - b[0]).map(([, l]) => l)
   const out: Project[] = []
