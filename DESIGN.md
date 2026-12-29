@@ -681,6 +681,7 @@ Source files hold the current implementation. When they disagree with this docum
 - **Garden** → `@src/components/Garden.tsx`
 - **Project card** → `@src/components/Card.tsx`
 - **Project page** → `@src/components/ProjectSheet.tsx`
+- **Make your own** → `@src/components/MakeYourOwn.tsx`; the message and the license rules → `@src/make.ts`
 - **Share form** → `@src/components/Composer.tsx`
 - **Museum** → `@src/components/Museum.tsx`, `@src/museum/museum.css`
 
@@ -773,6 +774,16 @@ A two-panel dialog: what it **looks like** on the dark stage, and what it **is**
 - Arrow keys change pictures, except while typing or using a live preview.
 - Name each thumbnail ("Picture 2 of 6").
 - Live previews load only when asked for, and always offer "Open in a new tab".
+
+### Make your own
+
+The step from "I like this" to "I'm making one", for people who have never written code. A secondary button beside "Open the product" opens the tab "Make yours".
+
+- One question, "What would you make?", with four ready answers for an empty box. No answer is fine too: the message then asks the AI tool for three ideas.
+- "Copy the message" is the tab's one primary button. After copying, say what to do next and link a few AI tools as equals.
+- HakoJam runs no AI and sends nothing. What someone types stays in the page until they copy it.
+- Always say in one plain sentence what the project's license allows. If the license is unknown, say so and give the careful answer.
+- If the browser refuses to copy, show the message already selected.
 
 ### Share form
 

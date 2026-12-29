@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { catalogIssues, picture } from '../catalog'
 import { avatar, getReadme, goodFirstIssues, ogImage, readmeImages, resolveUrl, siteShot } from '../github'
 import { useSocial } from '../social'
@@ -8,6 +8,7 @@ import { useDialogFocus } from '../useDialogFocus'
 import type { Issue, Project } from '../types'
 import { compact, hostOf, langColor, timeAgo } from '../util'
 import { Bookmark, Chat, Chevron, Close, Copy, External, Fork, Heart, Image, Play, Share, Sparkle, Star } from './Icons'
+import { MakeYourOwn } from './MakeYourOwn'
 
 type Media = { kind: 'img' | 'tour' | 'shot' | 'og'; src: string; label: string }
 
@@ -60,8 +61,12 @@ export function ProjectSheet({
   const [readme, setReadme] = useState<string | null | undefined>(undefined)
   const [mode, setMode] = useState<'gallery' | 'live'>('gallery')
   const [idx, setIdx] = useState(0)
-  const [tab, setTab] = useState<'about' | 'contribute' | 'comments'>(initialTab)
+  const [tab, setTab] = useState<'about' | 'make' | 'contribute' | 'comments'>(initialTab)
+  const [write, setWrite] = useState(false) // came from the button, so go straight to the box
+  const tabs = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  // once the form is drawn: before that, a short page can't scroll far enough
+  useEffect(() => { if (tab === 'make' && write) tabs.current?.scrollIntoView({ block: 'start' }) }, [tab, write])
 
   useEffect(() => {
     setReadme(undefined)
@@ -73,7 +78,7 @@ export function ProjectSheet({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
-      if (e.target instanceof HTMLInputElement) return // arrows move the cursor while writing a comment
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return // arrows move the cursor while writing
       if (e.key === 'ArrowRight') setIdx((i) => Math.min(i + 1, 20))
       if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1))
     }
@@ -239,13 +244,17 @@ export function ProjectSheet({
                 Open the product <External size={15} />
               </a>
             )}
+            <button className="btn" onClick={() => { setTab('make'); setWrite(true); tabs.current?.scrollIntoView({ block: 'start' }) }}>
+              <Sparkle size={15} /> Make your own
+            </button>
             <a className="btn" href={`https://github.com/${p.id}`} target="_blank" rel="noopener noreferrer">
               View code <External size={15} />
             </a>
           </div>
 
-          <div className="info-tabs">
+          <div className="info-tabs" ref={tabs}>
             <button className={tab === 'about' ? 'on' : ''} aria-pressed={tab === 'about'} onClick={() => setTab('about')}>About</button>
+            <button className={tab === 'make' ? 'on' : ''} aria-pressed={tab === 'make'} onClick={() => { setTab('make'); setWrite(false) }}>Make yours</button>
             <button className={tab === 'contribute' ? 'on' : ''} aria-pressed={tab === 'contribute'} onClick={() => setTab('contribute')}>Contribute</button>
             <button className={tab === 'comments' ? 'on' : ''} aria-pressed={tab === 'comments'} onClick={() => setTab('comments')}>
               Comments{comments.length ? ` (${comments.length})` : ''}
@@ -261,6 +270,8 @@ export function ProjectSheet({
               ) : (
                 <div className="readme" dangerouslySetInnerHTML={{ __html: readmeHtml }} />
               ))}
+
+            {tab === 'make' && <MakeYourOwn p={p} write={write} />}
 
             {tab === 'contribute' && <Contribute p={p} copy={copy} copied={copied} />}
 
