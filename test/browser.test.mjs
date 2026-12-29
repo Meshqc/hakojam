@@ -142,6 +142,33 @@ test('a project page shows its pictures, issues, and a live frame only where it 
   assert.deepEqual([...errors, ...refuses.errors], [])
 })
 
+test('Make your own turns an idea into a message to paste, and says so when it could not copy it', async (t) => {
+  const { page, lookups, errors } = await open(t, { hash: '#/p/maker0/thing0' })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: 'Make your own' }).first().click()
+  const box = page.getByLabel('What would you make?'), copy = page.locator('.make-copy'), pasted = () => page.evaluate(() => navigator.clipboard.readText())
+  assert.equal(await box.evaluate((el) => el === document.activeElement), true, 'ready to type')
+  await page.getByRole('button', { name: 'Something like this for my family' }).click()
+  assert.equal(await box.inputValue(), 'Something like this for my family')
+  await box.fill('A kite diary')
+  const picture = await page.locator('.thumb.on').getAttribute('aria-label')
+  await box.press('ArrowRight')
+  assert.equal(await page.locator('.thumb.on').getAttribute('aria-label'), picture, 'arrows move the cursor, not the pictures')
+  await copy.click()
+  await page.getByText('Now open an AI tool').waitFor()
+  assert.match(await pasted(), /My idea: A kite diary[\s\S]*github\.com\/maker0\/thing0/)
+  await box.fill('A kite diary for two')
+  assert.equal(await page.getByText('Now open an AI tool').count(), 0, 'a changed idea has not been copied yet')
+  await page.getByRole('button', { name: 'About', exact: true }).click()
+  await page.locator('.info-tabs button').nth(1).click()
+  assert.equal(await box.inputValue(), 'A kite diary for two', 'the idea is still there')
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')) })
+  await copy.click()
+  await page.getByText('wouldn’t let us copy it').waitFor()
+  assert.match(await page.evaluate(() => String(getSelection())), /A kite diary for two/)
+  assert.deepEqual([...lookups, ...errors], [])
+})
+
 test('search stays here until you ask for all of GitHub, and explains the limit', async (t) => {
   const reset = Math.floor(Date.now() / 1000) + 20 * 60
   const { page, lookups } = await open(t, { api: { status: 403, headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-ratelimit-reset', 'x-ratelimit-reset': String(reset) }, body: '{}' } })

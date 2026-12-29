@@ -388,8 +388,8 @@ a { color: var(--accent); }
 .act.on.save { color: var(--save); }
 .cta-row { display: flex; gap: 8px; margin: 16px 0 6px; flex-wrap: wrap; }
 
-.info-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line); margin-top: 18px; }
-.info-tabs button { min-height: 44px; padding: 0; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.info-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line); margin-top: 18px; overflow-x: auto; scrollbar-width: none; scroll-margin-top: 56px; }
+.info-tabs button { flex: none; min-height: 44px; padding: 0; white-space: nowrap; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .info-tabs button.on { color: var(--ink); border-color: var(--ink); }
 .tab-body { padding-top: 16px; }
 
@@ -402,6 +402,18 @@ a { color: var(--accent); }
 .readme table { border-collapse: collapse; display: block; overflow-x: auto; }
 .readme td, .readme th { border: 1px solid var(--line); padding: 4px 8px; }
 .readme blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--line); }
+
+.make label { display: block; font-weight: 600; font-size: 14px; margin: 16px 0 6px; }
+.make-lead { margin: 0; line-height: 1.5; color: var(--ink-2); }
+.make textarea { width: 100%; border: 1px solid var(--outline); border-radius: 10px; padding: 10px 12px; font-size: 16px; line-height: 1.45; outline: 0; resize: vertical; background: var(--field); }
+.make textarea:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-soft); }
+.make .chips { margin-top: 8px; gap: 8px; }
+.make .chip { white-space: normal; text-align: left; font-size: 13.5px; padding: 6px 12px; }
+.make-copy { margin: 16px 0 0; }
+.make-next { margin: 12px 0 8px; line-height: 1.45; }
+.make details { margin: 14px 0; }
+.make summary { width: fit-content; padding: 11px 0; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--accent); }
+.make pre { margin: 4px 0 0; padding: 14px; border-radius: 10px; background: var(--sunken); color: var(--ink-2); font: inherit; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .contribute h4 { margin: 20px 0 10px; font-size: 14px; }
 .claude-teaser { display: flex; gap: 12px; padding: 14px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
@@ -452,6 +464,8 @@ a { color: var(--accent); }
   .sheet-media { height: 56vh; }
   .media-toolbar { padding-right: 56px; }
   .sheet-info { overflow: visible; padding: 18px 16px 32px; }
+  .info-tabs { gap: 14px; }
+  .info-tabs button { font-size: 14.5px; }
   .owner-row { margin-right: 0; }
   .composer { border-radius: 0; height: 100%; }
 }

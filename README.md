@@ -33,7 +33,7 @@ npm run dev        # http://localhost:5199
 | **Light and dark** | White or black pages, following your device until you use the switch. The museum keeps its own light. |
 | **Search** | Searches the collection instantly. One button widens it to all of GitHub. |
 | **Lend a hand** | Open requests for help from across the collection, each next to a picture of the product. Filter by beginner-friendly, topic and language; tasks somebody is already on are hidden first. The robot saves room for small projects that ask for help. |
-| **Project page** | Left: what it looks like (README screenshots, the whole live page to scroll, how it looks on a phone, and **Try it live** where the site allows it). Right: what it is (pitch, stats, topics), Like / Save / Share, then tabs: **About** (README), **Contribute** (fork, browser editor, Codespace, clone command, "good first issue" / "help wanted" list), **Comments**. |
+| **Project page** | Left: what it looks like (README screenshots, the whole live page to scroll, how it looks on a phone, and **Try it live** where the site allows it). Right: what it is (pitch, stats, topics), Like / Save / Share, then tabs: **About** (README), **Make yours** (say what you'd change and copy a message that gets an AI tool started on your own version; it's a filled-in template, so no AI runs here and it costs nothing), **Contribute** (fork, browser editor, Codespace, clone command, "good first issue" / "help wanted" list), **Comments**. |
 | **Share a project** | Paste a repo link → it pulls description, homepage, README images, stats → you pick a cover, write the one-liner, tag it, post. |
 | **Deep links** | `#/p/owner/name` opens a project directly, `#/museum` opens the museum, `#/help` opens Lend a hand, `#/ideas` opens Ideas. |
 
@@ -62,6 +62,7 @@ src/
   topics.ts        the map: categories, their topics and the rules that sort projects (the robot uses it too)
   goals.ts         broad goals for mixing, quality score and the hide list (the robot uses it too)
   explore.ts       order, Surprise me, ideas and matching an idea in your own words
+  make.ts          Make your own: the message to paste into an AI tool, and licenses in plain words
   seed.ts          the museum's 24 picks, and Lend a hand's topics
   social.tsx       likes / saves / comments / posts (localStorage — swap for a real API later)
   App.tsx          tabs, categories, search, endless scroll, deep links
@@ -69,7 +70,7 @@ src/
   catalog.ts       the robot's collection: loading, pictures, open tasks, search
   components/
     Card.tsx         feed card (picture in Cover.tsx, columns in Masonry.tsx)
-    ProjectSheet.tsx project page: media / live preview / about / contribute / comments
+    ProjectSheet.tsx project page: media / live preview / about / make yours (MakeYourOwn.tsx) / contribute / comments
     LendAHand.tsx    open requests for help, with filters
     Composer.tsx     "Share a project" flow
     Museum.tsx       the museum's screen: collections, wall label, live site in the frame
