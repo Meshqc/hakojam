@@ -5,7 +5,7 @@ export const TWISTS = ['A simpler version that does one thing well', 'Something 
 
 const FREE = /^(0BSD|Unlicense|CC0-1\.0|WTFPL)$/
 const CREDIT = /^(MIT|Apache-2\.0|BSD-.+|ISC|Zlib|MulanPSL-2\.0)$/
-const FILES = /^(MPL|LGPL|EPL)-/
+const FILES = /^(MPL|EPL)-/
 const SHARE = /^(GPL|AGPL|OSL)-/
 
 /** What a project's license lets you do with its code, in one plain sentence. Anything we don't know gets the careful answer. */
@@ -14,6 +14,7 @@ export function terms(license?: string): string {
   if (FREE.test(license)) return `You may reuse its code however you like (${license}).`
   if (CREDIT.test(license)) return `You may reuse its code, even in something you sell, if you keep its license and copyright notice (${license}).`
   if (FILES.test(license)) return `You may reuse its code. If you change its files and share the result, share those files under the same license (${license}).`
+  if (license.startsWith('LGPL-')) return `You may reuse its code, but if you share something built from it, that has to stay open under the same license. Using it as a separate library has lighter rules. Read the license first (${license}).`
   if (SHARE.test(license)) return `You may reuse its code, but if you share ${/^(AGPL|OSL)/.test(license) ? 'what you make, or put it online for others to use' : 'what you make'}, you must share your code under the same license (${license}).`
   return `Its license is ${license}. Read it before you reuse any of the code.`
 }

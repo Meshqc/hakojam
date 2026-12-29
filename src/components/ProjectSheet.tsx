@@ -65,6 +65,8 @@ export function ProjectSheet({
   const [write, setWrite] = useState(false) // came from the button, so go straight to the box
   const tabs = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  // once the form is drawn: before that, a short page can't scroll far enough
+  useEffect(() => { if (tab === 'make' && write) tabs.current?.scrollIntoView({ block: 'start' }) }, [tab, write])
 
   useEffect(() => {
     setReadme(undefined)

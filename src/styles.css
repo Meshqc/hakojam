@@ -390,6 +390,7 @@ a { color: var(--accent); }
 
 .info-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line); margin-top: 18px; overflow-x: auto; scrollbar-width: none; scroll-margin-top: 56px; }
 .info-tabs button { flex: none; min-height: 44px; padding: 0; white-space: nowrap; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.info-tabs button:focus-visible { outline-offset: -2px; } /* the row cuts off anything outside it */
 .info-tabs button.on { color: var(--ink); border-color: var(--ink); }
 .tab-body { padding-top: 16px; }
 

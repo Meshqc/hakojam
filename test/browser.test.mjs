@@ -169,6 +169,22 @@ test('Make your own turns an idea into a message to paste, and says so when it c
   assert.deepEqual([...lookups, ...errors], [])
 })
 
+test('on a phone, Make your own brings its form into view, even from a project with nothing to read', async (t) => {
+  const { page, errors } = await open(t, { width: 375, hash: '#/p/maker0/thing0' })
+  await page.getByText('No README found').waitFor()
+  await page.locator('.cta-row').getByRole('button', { name: 'Make your own' }).click()
+  await page.getByLabel('What would you make?').waitFor()
+  await page.waitForTimeout(200)
+  const at = await page.getByRole('button', { name: 'Copy the message' }).boundingBox()
+  assert.ok(at.y + at.height <= 800, `the whole form shows, down to its button (${Math.round(at.y)}px)`)
+  // the ring around a tab has to fit inside the row, which cuts off what sticks out
+  const tab = page.locator('.info-tabs button').first()
+  await page.keyboard.press('Tab')
+  await tab.focus()
+  assert.ok(await tab.evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset) + parseFloat(getComputedStyle(el).outlineWidth) <= 0), 'the focus ring is not cut off')
+  assert.deepEqual(errors, [])
+})
+
 test('search stays here until you ask for all of GitHub, and explains the limit', async (t) => {
   const reset = Math.floor(Date.now() / 1000) + 20 * 60
   const { page, lookups } = await open(t, { api: { status: 403, headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-ratelimit-reset', 'x-ratelimit-reset': String(reset) }, body: '{}' } })
